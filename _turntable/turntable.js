@@ -1,0 +1,422 @@
+/* MS3DSTUDIO turntable viewer
+   Reads ./turntable.json next to the page. No dependencies.
+   URL options: ?frame=0  start frame · ?autoplay=0  start paused · ?edit  hotspot editor */
+(async function () {
+  'use strict';
+  const BASE = (document.currentScript && document.currentScript.src || '').replace(/turntable\.js.*$/, '');
+  const qs = new URLSearchParams(location.search);
+  const EDIT = qs.has('edit');
+  const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const mod = (a, n) => ((a % n) + n) % n;
+
+  let cfg;
+  try { cfg = await (await fetch('turntable.json', { cache: 'no-cache' })).json(); }
+  catch (e) { document.body.textContent = 'turntable.json could not be loaded.'; return; }
+
+  const N = cfg.frames.count;
+  const pad = cfg.frames.pad || 3;
+  const start0 = cfg.frames.start || 0;
+  const smallScreen = Math.max(innerWidth, innerHeight) * Math.min(devicePixelRatio || 1, 2) < 1700;
+  const pattern = (smallScreen && cfg.frames.mobile) ? cfg.frames.mobile : cfg.frames.pattern;
+  const src = (i) => pattern.replace('{n}', String(i + start0).padStart(pad, '0'));
+  const fps = cfg.fps || 24;
+  const dir = cfg.direction === -1 ? -1 : 1;
+  const dragDir = cfg.dragDirection === -1 ? -1 : 1;
+  const stills = cfg.stills || [];
+  const stillIdx = Object.fromEntries(stills.map((s, i) => [s.id, i]));
+  let hotspots = cfg.hotspots || [];
+  if (EDIT) { try { const saved = localStorage.getItem('tt-hs:' + location.pathname); if (saved) hotspots = JSON.parse(saved); } catch (e) {} }
+
+  document.title = cfg.title ? cfg.title + ' · 360°' : document.title;
+
+  /* ---------------- DOM ---------------- */
+  const ICON = {
+    play: '<svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    pause: '<svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>',
+    close: '<svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>',
+    prev: '<svg viewBox="0 0 24 24"><path d="M15.4 5 8.4 12l7 7 1.4-1.4L11.2 12l5.6-5.6z"/></svg>',
+    next: '<svg viewBox="0 0 24 24"><path d="m8.6 5-1.4 1.4 5.6 5.6-5.6 5.6L8.6 19l7-7z"/></svg>',
+    fs: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zm11-5h5v5h-2V6h-3zM4 15h2v3h3v2H4zm14 0h2v5h-5v-2h3z"/></svg>',
+    grid: '<svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>'
+  };
+  const stage = $('<div class="tt-stage"><canvas></canvas><div class="tt-hs-layer"></div></div>');
+  const canvas = stage.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  const hsLayer = stage.querySelector('.tt-hs-layer');
+  document.body.append(stage);
+
+  if (cfg.title) {
+    document.body.append($(`<div class="tt-title"><h1>${cfg.title}</h1>${cfg.subtitle ? `<p>${cfg.subtitle}</p>` : ''}</div>`));
+  }
+  const logoHref = cfg.logo && cfg.logo.href;
+  const logoTag = logoHref ? `a class="tt-logo" href="${logoHref}" target="_blank" rel="noopener"` : 'div class="tt-logo"';
+  const bar = $(`<div class="tt-bar">
+      <div class="tt-ctrl">
+        <button class="tt-btn tt-play" aria-label="Play / pause">${ICON.play}${ICON.pause}</button>
+        ${stills.length ? `<button class="tt-btn tt-gal" aria-label="All renders">${ICON.grid}</button>` : ''}
+        <div class="tt-slider" role="slider" aria-label="Rotate" aria-valuemin="0" aria-valuemax="359" tabindex="0">
+          <div class="tt-track"><div class="tt-load"></div><div class="tt-fill"></div></div>
+          <div class="tt-ticks"></div><div class="tt-knob"></div>
+        </div>
+        <span class="tt-deg">0°</span>
+      </div>
+      ${cfg.logo && cfg.logo.src ? `<${logoTag} aria-label="${(cfg.logo && cfg.logo.alt) || 'Logo'}"><img src="${cfg.logo.src}" alt="${(cfg.logo && cfg.logo.alt) || ''}"></${logoTag.split(' ')[0]}>` : ''}
+    </div>`);
+  document.body.append(bar);
+  const playBtn = bar.querySelector('.tt-play');
+  const slider = bar.querySelector('.tt-slider');
+  const fill = bar.querySelector('.tt-fill');
+  const loadBar = bar.querySelector('.tt-load');
+  const knob = bar.querySelector('.tt-knob');
+  const ticks = bar.querySelector('.tt-ticks');
+  const degEl = bar.querySelector('.tt-deg');
+
+  const canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  if (canFs) {
+    const fsBtn = $(`<button class="tt-btn tt-fs" aria-label="Full screen">${ICON.fs}</button>`);
+    fsBtn.onclick = () => {
+      const d = document, el = d.documentElement;
+      if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+    };
+    document.body.append(fsBtn);
+  }
+
+  const loader = $(`<div class="tt-loader"><div>${cfg.logo && cfg.logo.src ? `<img src="${cfg.logo.src}" alt="">` : ''}<div class="bar"><b></b></div><small>Loading 360°</small></div></div>`);
+  document.body.append(loader);
+  const hint = $(`<div class="tt-hint">${cfg.hint || 'Drag to rotate'}</div>`);
+  document.body.append(hint);
+
+  /* ---------------- frames ---------------- */
+  const imgs = new Array(N).fill(null);
+  let loaded = 0;
+  function loadOrder() {
+    const seen = new Uint8Array(N), out = [];
+    for (let step = 1 << Math.ceil(Math.log2(N)); step >= 1; step >>= 1)
+      for (let i = 0; i < N; i += step) if (!seen[i]) { seen[i] = 1; out.push(i); }
+    return out;
+  }
+  const order = loadOrder();
+  const firstPass = Math.min(N, Math.max(8, Math.ceil(N / 4)));
+  let readyResolve; const ready = new Promise((r) => (readyResolve = r));
+  (function pump() {
+    let next = 0, active = 0;
+    const kick = () => {
+      while (active < 6 && next < order.length) {
+        const i = order[next++]; active++;
+        const im = new Image(); im.decoding = 'async'; im.src = src(i);
+        const done = () => {
+          active--; loaded++;
+          if (im.naturalWidth) imgs[i] = im;
+          loadBar.style.width = (100 * loaded / N) + '%';
+          loader.querySelector('.bar b').style.width = (100 * Math.min(1, loaded / firstPass)) + '%';
+          if (loaded === firstPass) readyResolve();
+          if (i === frame || loaded === 1) draw(true);
+          kick();
+        };
+        (im.decode ? im.decode() : Promise.resolve()).then(done, () => { im.onload = done; im.onerror = done; if (im.complete) done(); });
+      }
+    };
+    kick();
+  })();
+
+  /* ---------------- drawing ---------------- */
+  let W = 0, H = 0, dpr = 1, rect = { x: 0, y: 0, w: 1, h: 1 };
+  let pos = 0;           // float frame position
+  let frame = -1;        // drawn frame
+  const startFrame = mod(parseInt(qs.get('frame') || cfg.startFrame || 0, 10) || 0, N);
+  pos = startFrame;
+
+  function nearestLoaded(f) {
+    if (imgs[f]) return imgs[f];
+    for (let d = 1; d < N; d++) { const a = imgs[mod(f + d, N)] || imgs[mod(f - d, N)]; if (a) return a; }
+    return null;
+  }
+  function resize() {
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = stage.clientWidth; H = stage.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    draw(true);
+  }
+  function fitRect(iw, ih) {
+    const fit = cfg.fit || 'contain';
+    let s = fit === 'cover' ? Math.max(W / iw, H / ih) : Math.min(W / iw, H / ih);
+    if (fit !== 'cover' && W / H < 0.9) s = Math.min(Math.max(W / iw, H / ih), s * (cfg.portraitZoom || 1.7));
+    const w = iw * s, h = ih * s;
+    return { x: (W - w) / 2, y: (H - h) / 2 + (cfg.offsetY || 0) * H, w, h };
+  }
+  let bgSampled = false;
+  function sampleBg(im) {
+    if (bgSampled || cfg.background) return; bgSampled = true;
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 8;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0, im.naturalWidth, Math.max(1, im.naturalHeight * 0.02), 0, 0, 8, 8);
+      const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+      const n = d.length / 4; setBg(`rgb(${r / n | 0},${g / n | 0},${b / n | 0})`, (0.3 * r + 0.59 * g + 0.11 * b) / n < 110);
+    } catch (e) {}
+  }
+  function setBg(c, dark) {
+    document.documentElement.style.setProperty('--bg', c);
+    document.body.classList.toggle('dark-bg', !!dark);
+  }
+  if (cfg.background) setBg(cfg.background, cfg.darkBackground);
+
+  const bgc = document.createElement('canvas'); bgc.width = 48; bgc.height = 27; const bgx = bgc.getContext('2d');
+  function draw(force) {
+    const f = mod(Math.round(pos), N);
+    if (!force && f === frame) return;
+    frame = f;
+    const im = nearestLoaded(f);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (im) {
+      sampleBg(im);
+      rect = fitRect(im.naturalWidth, im.naturalHeight);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingQuality = 'high';
+      if (cfg.backdrop !== false && (rect.w < W - 1 || rect.h < H - 1)) {
+        bgx.drawImage(im, 0, 0, 48, 27);
+        const k = Math.max(W / 48, H / 27);
+        ctx.drawImage(bgc, (W - 48 * k) / 2, (H - 27 * k) / 2, 48 * k, 27 * k);
+        ctx.fillStyle = 'rgba(12,9,7,.28)'; ctx.fillRect(0, 0, W, H);
+      }
+      ctx.drawImage(im, rect.x, rect.y, rect.w, rect.h);
+    }
+    const p = f / N;
+    fill.style.width = (p * 100) + '%';
+    knob.style.left = (p * 100) + '%';
+    const deg = Math.round(p * 360);
+    degEl.textContent = deg + '°';
+    slider.setAttribute('aria-valuenow', deg);
+    placeHotspots();
+  }
+
+  /* ---------------- hotspots ---------------- */
+  function hsAt(h, f) {
+    if (h.track) { const p = h.track[f]; return p ? p : null; }
+    const k = h.keys; if (!k || !k.length) return null;
+    let prev = null, next = null;
+    for (const key of k) if (key[0] <= f) prev = key;
+    if (!prev) prev = k[k.length - 1];
+    for (const key of k) if (key[0] > f) { next = key; break; }
+    if (!next) next = k[0];
+    if (prev[0] === f) return prev[1] == null ? null : [prev[1], prev[2]];
+    if (prev[1] == null || next[1] == null) return null;
+    if (k.length === 1) return [prev[1], prev[2]];
+    const span = mod(next[0] - prev[0], N) || N, t = mod(f - prev[0], N) / span;
+    return [prev[1] + (next[1] - prev[1]) * t, prev[2] + (next[2] - prev[2]) * t];
+  }
+  let hsEls = [];
+  function buildHotspots() {
+    hsLayer.innerHTML = '';
+    hsEls = hotspots.map((h, i) => {
+      const s = stills[stillIdx[h.still]];
+      const label = h.label || (s && s.caption) || '';
+      const b = $(`<button class="tt-hs off" aria-label="${label || 'Open render'}"><i></i>${label ? `<span>${label}</span>` : ''}</button>`);
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (EDIT) { selectHs(i); return; } if (s) openLb(stillIdx[h.still]); });
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      hsLayer.append(b); return b;
+    });
+    placeHotspots();
+  }
+  function placeHotspots() {
+    if (frame < 0) return;
+    hotspots.forEach((h, i) => {
+      const el = hsEls[i]; if (!el) return;
+      const p = hsAt(h, frame);
+      if (!p) { el.classList.add('off'); return; }
+      el.classList.remove('off');
+      el.style.transform = `translate(${rect.x + p[0] * rect.w}px,${rect.y + p[1] * rect.h}px)`;
+    });
+  }
+
+  /* ---------------- playback ---------------- */
+  let playing = false, last = 0, vel = 0, dragging = false;
+  function setPlaying(v) { playing = v; playBtn.classList.toggle('on', v); }
+  playBtn.onclick = () => setPlaying(!playing);
+  function tick(t) {
+    const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+    if (playing && !dragging) pos += dir * fps * dt;
+    else if (!dragging && Math.abs(vel) > 0.05) { pos += vel * dt; vel *= Math.pow(0.04, dt); }
+    pos = mod(pos, N);
+    draw(false);
+    requestAnimationFrame(tick);
+  }
+
+  /* drag to rotate */
+  let dragX = 0, dragPos = 0, lastX = 0, lastT = 0, moved = 0;
+  const perPx = () => N / Math.max(320, W * (cfg.dragTurn || 0.9));
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true; moved = 0; dragX = lastX = e.clientX; dragPos = pos; lastT = performance.now(); vel = 0;
+    stage.classList.add('dragging'); stage.setPointerCapture(e.pointerId); hideHint();
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - dragX; moved = Math.max(moved, Math.abs(dx));
+    if (moved > 4 && playing) setPlaying(false);
+    pos = mod(dragPos + dragDir * dx * perPx(), N);
+    const now = performance.now(), dtm = Math.max(1, now - lastT);
+    vel = (dragDir * (e.clientX - lastX) * perPx()) / (dtm / 1000) * 0.6; lastX = e.clientX; lastT = now;
+  });
+  const endDrag = (e) => {
+    if (!dragging) return;
+    dragging = false; stage.classList.remove('dragging');
+    if (performance.now() - lastT > 80) vel = 0;
+    vel = clamp(vel, -N * 1.5, N * 1.5);
+    if (EDIT && moved <= 4) editClick(e);
+  };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  /* slider */
+  let sliding = false;
+  const slideTo = (e) => { const r = slider.getBoundingClientRect(); pos = clamp((e.clientX - r.left) / r.width, 0, 0.9999) * N; vel = 0; };
+  slider.addEventListener('pointerdown', (e) => { sliding = true; slider.classList.add('active'); slider.setPointerCapture(e.pointerId); setPlaying(false); hideHint(); slideTo(e); });
+  slider.addEventListener('pointermove', (e) => { if (sliding) slideTo(e); });
+  const endSlide = () => { sliding = false; slider.classList.remove('active'); };
+  slider.addEventListener('pointerup', endSlide); slider.addEventListener('pointercancel', endSlide);
+  slider.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { setPlaying(false); pos = mod(Math.round(pos) + (e.key === 'ArrowRight' ? 1 : -1), N); e.preventDefault(); }
+  });
+
+  /* hint */
+  let hintTimer;
+  function showHint() { hint.classList.add('show'); hintTimer = setTimeout(hideHint, 2600); }
+  function hideHint() { hint.classList.remove('show'); clearTimeout(hintTimer); }
+
+  /* ---------------- lightbox ---------------- */
+  const lb = $(`<div class="tt-lb" role="dialog" aria-modal="true">
+      <figure><img alt=""><div class="tt-pano"><div></div></div><button class="tt-btn close" aria-label="Close">${ICON.close}</button>
+      <button class="tt-btn prev" aria-label="Previous">${ICON.prev}</button><button class="tt-btn next" aria-label="Next">${ICON.next}</button></figure>
+      <figcaption><div class="tt-cap"><b></b><span></span></div><div class="tt-thumbs"></div></figcaption></div>`);
+  document.body.append(lb);
+  const lbImg = lb.querySelector('img');
+  const panoWrap = lb.querySelector('.tt-pano');
+  let panoEl = panoWrap.firstChild;
+  const thumbs = lb.querySelector('.tt-thumbs');
+  thumbs.innerHTML = stills.map((s, i) => `<button data-i="${i}" aria-label="${s.caption || ''}"><img src="${s.thumb || s.src}" alt="">${s.pano ? '<em>360°</em>' : ''}</button>`).join('');
+  thumbs.querySelectorAll('button').forEach((b) => (b.onclick = () => showLb(+b.dataset.i)));
+  let lbI = 0, wasPlaying = false, panoViewer = null, panoLib = null;
+  function loadPannellum() {
+    if (panoLib) return panoLib;
+    panoLib = new Promise((res, rej) => {
+      const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = BASE + 'vendor/pannellum.css';
+      const js = document.createElement('script'); js.src = BASE + 'vendor/pannellum.js';
+      js.onload = res; js.onerror = rej; document.head.append(css, js);
+    });
+    return panoLib;
+  }
+  function killPano() {
+    if (panoViewer) { try { panoViewer.destroy(); } catch (e) {} panoViewer = null; }
+    panoWrap.innerHTML = '<div></div>'; panoEl = panoWrap.firstChild; lb.classList.remove('is-pano');
+  }
+  function showLb(i) {
+    lbI = mod(i, stills.length); const s = stills[lbI];
+    killPano();
+    lbImg.classList.remove('ready');
+    if (s.pano) {
+      lb.classList.add('is-pano');
+      const url = (smallScreen && s.panoMobile) ? s.panoMobile : s.src;
+      loadPannellum().then(() => {
+        if (stills[lbI] !== s) return;
+        panoViewer = window.pannellum.viewer(panoEl, { type: 'equirectangular', panorama: url, autoLoad: true, autoRotate: -2,
+          hfov: 100, minHfov: 50, maxHfov: 120, showFullscreenCtrl: false, compass: false, haov: 360, vaov: 180 });
+      }).catch(() => { lb.classList.remove('is-pano'); lbImg.src = s.src; lbImg.classList.add('ready'); });
+    } else {
+      const im = new Image(); im.src = s.src;
+      im.onload = () => { if (stills[lbI] !== s) return; lbImg.src = s.src; lbImg.alt = s.caption || ''; requestAnimationFrame(() => lbImg.classList.add('ready')); };
+    }
+    lb.querySelector('.tt-cap b').textContent = s.caption || '';
+    lb.querySelector('.tt-cap span').textContent = `${lbI + 1} / ${stills.length}`;
+    thumbs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === lbI));
+    const on = thumbs.children[lbI]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    [lbI + 1, lbI - 1].forEach((j) => { const t = stills[mod(j, stills.length)]; if (!t.pano) { const p = new Image(); p.src = t.src; } });
+  }
+  function openLb(i) { wasPlaying = playing; setPlaying(false); hideHint(); showLb(i); lb.classList.add('open'); lb.querySelector('.close').focus({ preventScroll: true }); }
+  function closeLb() { lb.classList.remove('open'); killPano(); if (wasPlaying) setPlaying(true); }
+  lb.querySelector('.close').onclick = closeLb;
+  lb.querySelector('.prev').onclick = () => showLb(lbI - 1);
+  lb.querySelector('.next').onclick = () => showLb(lbI + 1);
+  lb.addEventListener('click', (e) => { if (e.target === lb || e.target.tagName === 'FIGURE') closeLb(); });
+  let sx = null;
+  lbImg.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+  lbImg.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) showLb(lbI + (dx < 0 ? 1 : -1)); sx = null; });
+  if (stills.length < 2) { lb.querySelector('.prev').hidden = true; lb.querySelector('.next').hidden = true; thumbs.hidden = true; }
+  const galBtn = bar.querySelector('.tt-gal'); if (galBtn) galBtn.onclick = () => openLb(0);
+
+  document.addEventListener('keydown', (e) => {
+    if (lb.classList.contains('open')) {
+      if (e.key === 'Escape') closeLb();
+      if (e.key === 'ArrowRight') showLb(lbI + 1);
+      if (e.key === 'ArrowLeft') showLb(lbI - 1);
+      return;
+    }
+    if (e.target === slider) return;
+    if (e.key === ' ' && !EDIT) { setPlaying(!playing); e.preventDefault(); }
+    if (EDIT) editKey(e);
+  });
+
+  /* ---------------- edit mode ---------------- */
+  let selHs = 0, panel;
+  function persist() { try { localStorage.setItem('tt-hs:' + location.pathname, JSON.stringify(hotspots)); } catch (e) {} }
+  function selectHs(i) { selHs = i; renderPanel(); }
+  function setKey(f, x, y) {
+    const h = hotspots[selHs]; if (!h) return;
+    delete h.track; h.keys = (h.keys || []).filter((k) => k[0] !== f);
+    h.keys.push(x == null ? [f, null] : [f, +x.toFixed(4), +y.toFixed(4)]);
+    h.keys.sort((a, b) => a[0] - b[0]); persist(); renderPanel(); placeHotspots();
+  }
+  function editClick(e) {
+    const r = stage.getBoundingClientRect();
+    const x = (e.clientX - r.left - rect.x) / rect.w, y = (e.clientY - r.top - rect.y) / rect.h;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    setKey(frame, x, y);
+  }
+  function editKey(e) {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { pos = mod(frame + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 5 : 1), N); e.preventDefault(); }
+    if (e.key === 'h' || e.key === 'H') setKey(frame, null);
+    if (e.key === 'Delete' || e.key === 'Backspace') { const h = hotspots[selHs]; if (h && h.keys) { h.keys = h.keys.filter((k) => k[0] !== frame); persist(); renderPanel(); placeHotspots(); } }
+  }
+  function renderPanel() {
+    if (!panel) return;
+    hsEls.forEach((el, i) => el.classList.toggle('sel', i === selHs));
+    const opts = stills.map((s) => `<option value="${s.id}">${s.caption || s.id}</option>`).join('');
+    panel.innerHTML = `<h3>Hotspot editor</h3>
+      <div>Frame <b>${frame}</b> / ${N - 1}</div>
+      <ul>${hotspots.map((h, i) => `<li data-i="${i}" class="${i === selHs ? 'sel' : ''}"><span>${i + 1}. ${h.label || (stills[stillIdx[h.still]] || {}).caption || h.still}</span><small>${h.track ? 'track' : (h.keys || []).length + ' keys'}</small></li>`).join('')}</ul>
+      <div class="row"><select>${opts}</select><button data-a="add">+ Add dot</button></div>
+      <div class="row"><button data-a="del">Delete dot</button><button data-a="clear">Clear keys</button></div>
+      <div class="row"><button data-a="copy">Copy JSON</button><button data-a="dl">Download turntable.json</button></div>
+      <p style="opacity:.75">Click the image to place the selected dot on this frame. Move a few frames and click again — it slides between keys.<br>
+      <kbd>H</kbd> hide from this frame (behind the booth) · <kbd>Del</kbd> remove key · <kbd>←</kbd><kbd>→</kbd> step (<kbd>Shift</kbd> ×5)</p>`;
+    panel.querySelectorAll('li').forEach((li) => (li.onclick = () => selectHs(+li.dataset.i)));
+    panel.querySelector('[data-a=add]').onclick = () => { hotspots.push({ still: panel.querySelector('select').value, keys: [] }); selHs = hotspots.length - 1; buildHotspots(); persist(); renderPanel(); };
+    panel.querySelector('[data-a=del]').onclick = () => { hotspots.splice(selHs, 1); selHs = Math.max(0, selHs - 1); buildHotspots(); persist(); renderPanel(); };
+    panel.querySelector('[data-a=clear]').onclick = () => { const h = hotspots[selHs]; if (h) { h.keys = []; delete h.track; persist(); renderPanel(); placeHotspots(); } };
+    const json = () => JSON.stringify({ ...cfg, hotspots }, null, 1);
+    panel.querySelector('[data-a=copy]').onclick = () => navigator.clipboard.writeText(JSON.stringify(hotspots));
+    panel.querySelector('[data-a=dl]').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json()], { type: 'application/json' })); a.download = 'turntable.json'; a.click(); };
+    const h = hotspots[selHs];
+    ticks.innerHTML = h && h.keys ? h.keys.map((k) => `<b style="left:${100 * k[0] / N}%;${k[1] == null ? 'background:#888' : ''}"></b>`).join('') : '';
+  }
+  if (EDIT) {
+    document.body.classList.add('editing');
+    panel = $('<div class="tt-edit"></div>'); document.body.append(panel);
+    let lastF = -1; setInterval(() => { if (frame !== lastF) { lastF = frame; renderPanel(); } }, 150);
+  }
+
+  /* ---------------- go ---------------- */
+  addEventListener('resize', resize);
+  resize();
+  buildHotspots();
+  requestAnimationFrame(tick);
+  await ready;
+  draw(true);
+  loader.classList.add('done');
+  const auto = !EDIT && qs.get('autoplay') !== '0' && cfg.autoplay !== false;
+  setPlaying(auto);
+  if (!EDIT) setTimeout(showHint, 900);
+})();
