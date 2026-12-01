@@ -13,6 +13,7 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-booth/
 | `stills/sNN.webp` + `t_sNN.webp` | Renders (max 2560 px) and their thumbnails |
 | `stills/pano_360.jpg` / `_m.jpg` | `Cafbooth_360.jpg` as a 6000×3000 / 4096×2048 equirectangular panorama, opened in a 360 viewer |
 | `logo.webp` | Logo in the bottom-right square |
+| `brand/` | Lithic icon, CAFÉ LITHIC wordmark (both taken from the logo SVG), Greek-key tile for the frame, granite texture for the intro |
 
 ## Common edits (all in `turntable.json`)
 
@@ -21,6 +22,10 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-booth/
 - **Dot positions:** open the page with `?edit` at the end of the address. Pick a dot, click where it belongs, move a few frames and click again; it slides between your clicks. `H` hides it from that frame (behind the booth). Then **Download turntable.json** and replace this file.
 - **Captions / order of renders:** edit the `"stills"` list.
 
+## Intro
+
+The opening animation (stone ring assembles, cup rises with steam, wordmark letters rise, gold rule and tagline) plays for at least `intro.minTime` seconds while the frames load. Change the line under the logo with `intro.tagline`. Remove the `intro` block to go back to a plain loader.
+
 ## Link options
 
-`?frame=36` opens on a given angle. `?autoplay=0` opens paused.
+`?frame=36` opens on a given angle. `?autoplay=0` opens paused. `?nointro` skips the intro wait.

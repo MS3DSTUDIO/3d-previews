@@ -14,6 +14,17 @@
   try { cfg = await (await fetch('turntable.json', { cache: 'no-cache' })).json(); }
   catch (e) { document.body.textContent = 'turntable.json could not be loaded.'; return; }
 
+  /* brand assets (optional): inline SVG icon / wordmark, pattern tile, texture */
+  const brand = cfg.brand || {};
+  let svgN = 0;
+  const inlineSvg = (t) => { if (!t) return ''; const n = ++svgN; return t.replace(/<\?xml[^>]*>/, '').replace(/id="lg"/g, `id="lg${n}"`).replace(/url\(#lg\)/g, `url(#lg${n})`); };
+  const getText = (u) => (u ? fetch(u).then((r) => (r.ok ? r.text() : '')).catch(() => '') : Promise.resolve(''));
+  const [iconTxt, wordTxt] = await Promise.all([getText(brand.icon), getText(brand.wordmark)]);
+  const root = document.documentElement.style;
+  const abs = (u) => new URL(u, location.href).href;
+  if (brand.pattern) { root.setProperty('--key', `url("${abs(brand.pattern)}")`); document.body.classList.add('framed'); }
+  if (brand.texture) root.setProperty('--tex', `url("${abs(brand.texture)}")`);
+
   const N = cfg.frames.count;
   const pad = cfg.frames.pad || 3;
   const start0 = cfg.frames.start || 0;
@@ -47,7 +58,11 @@
   document.body.append(stage);
 
   if (cfg.title) {
-    document.body.append($(`<div class="tt-title"><h1>${cfg.title}</h1>${cfg.subtitle ? `<p>${cfg.subtitle}</p>` : ''}</div>`));
+    document.body.append($(`<div class="tt-title">${iconTxt ? `<span class="tt-ic">${inlineSvg(iconTxt)}</span>` : ''}<div>
+      <h1>${cfg.title}${cfg.titleSuffix ? ` <em>${cfg.titleSuffix}</em>` : ''}</h1>${cfg.subtitle ? `<p>${cfg.subtitle}</p>` : ''}</div></div>`));
+  }
+  if (brand.pattern) {
+    document.body.append($('<div class="tt-frame" aria-hidden="true"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>'));
   }
   const logoHref = cfg.logo && cfg.logo.href;
   const logoTag = logoHref ? `a class="tt-logo" href="${logoHref}" target="_blank" rel="noopener"` : 'div class="tt-logo"';
@@ -57,7 +72,7 @@
         ${stills.length ? `<button class="tt-btn tt-gal" aria-label="All renders">${ICON.grid}</button>` : ''}
         <div class="tt-slider" role="slider" aria-label="Rotate" aria-valuemin="0" aria-valuemax="359" tabindex="0">
           <div class="tt-track"><div class="tt-load"></div><div class="tt-fill"></div></div>
-          <div class="tt-ticks"></div><div class="tt-knob"></div>
+          <div class="tt-ticks"></div><div class="tt-knob${iconTxt ? ' lithic' : ''}">${iconTxt ? inlineSvg(iconTxt) : ''}</div>
         </div>
         <span class="tt-deg">0°</span>
       </div>
@@ -71,6 +86,7 @@
   const knob = bar.querySelector('.tt-knob');
   const ticks = bar.querySelector('.tt-ticks');
   const degEl = bar.querySelector('.tt-deg');
+  const knobRing = knob.querySelector('.ring');
 
   const canFs = document.fullscreenEnabled || document.webkitFullscreenEnabled;
   if (canFs) {
@@ -83,8 +99,23 @@
     document.body.append(fsBtn);
   }
 
-  const loader = $(`<div class="tt-loader"><div>${cfg.logo && cfg.logo.src ? `<img src="${cfg.logo.src}" alt="">` : ''}<div class="bar"><b></b></div><small>Loading 360°</small></div></div>`);
-  document.body.append(loader);
+  const useIntro = !!(cfg.intro && iconTxt);
+  const loader = useIntro ? null : $(`<div class="tt-loader"><div>${cfg.logo && cfg.logo.src ? `<img src="${cfg.logo.src}" alt="">` : ''}<div class="bar"><b></b></div><small>Loading 360°</small></div></div>`);
+  let intro = null;
+  if (useIntro) {
+    const tag = cfg.intro.tagline || '';
+    const dust = Array.from({ length: 34 }, () => `<i style="--x:${(Math.random() * 100).toFixed(1)}%;--d:${(7 + Math.random() * 9).toFixed(1)}s;--s:${(2 + Math.random() * 5).toFixed(1)}px;--o:${(.25 + Math.random() * .6).toFixed(2)};--dl:-${(Math.random() * 14).toFixed(1)}s;--w:${(Math.random() * 60 - 30).toFixed(0)}px"></i>`).join('');
+    intro = $(`<div class="tt-intro"><div class="ti-dust">${dust}</div>
+      <div class="ti-center">
+        <div class="ti-lock"><div class="ti-icon">${inlineSvg(iconTxt)}<span class="ti-shine"></span></div>${wordTxt ? `<div class="ti-word">${inlineSvg(wordTxt)}</div>` : ''}</div>
+        <div class="ti-rule"><i></i><b></b><i></i></div>
+        <div class="ti-tag">${(() => { let k = 0; return tag.split(' ').map((w) => `<span class="w">${[...w].map((c) => `<span style="--i:${k++}">${c}</span>`).join('')}</span>`).join(' '); })()}</div>
+        <div class="ti-prog"><b></b></div>
+      </div></div>`);
+    if (brand.icon) intro.querySelector('.ti-shine').style.setProperty('--mask', `url("${abs(brand.icon)}")`);
+    document.body.append(intro);
+  } else document.body.append(loader);
+  const introStart = performance.now();
   const hint = $(`<div class="tt-hint">${cfg.hint || 'Drag to rotate'}</div>`);
   document.body.append(hint);
 
@@ -110,7 +141,9 @@
           active--; loaded++;
           if (im.naturalWidth) imgs[i] = im;
           loadBar.style.width = (100 * loaded / N) + '%';
-          loader.querySelector('.bar b').style.width = (100 * Math.min(1, loaded / firstPass)) + '%';
+          const lp = (100 * Math.min(1, loaded / firstPass)) + '%';
+          if (loader) loader.querySelector('.bar b').style.width = lp;
+          if (intro) intro.querySelector('.ti-prog b').style.width = lp;
           if (loaded === firstPass) readyResolve();
           if (i === frame || loaded === 1) draw(true);
           kick();
@@ -143,6 +176,7 @@
     const fit = cfg.fit || 'contain';
     let s = fit === 'cover' ? Math.max(W / iw, H / ih) : Math.min(W / iw, H / ih);
     if (fit !== 'cover' && W / H < 0.9) s = Math.min(Math.max(W / iw, H / ih), s * (cfg.portraitZoom || 1.7));
+    else if (fit !== 'cover') { const c = Math.max(W / iw, H / ih); if (c / s < 1.07) s = c; }  // near 16:9: fill, no thin bars
     const w = iw * s, h = ih * s;
     return { x: (W - w) / 2, y: (H - h) / 2 + (cfg.offsetY || 0) * H, w, h };
   }
@@ -189,6 +223,7 @@
     knob.style.left = (p * 100) + '%';
     const deg = Math.round(p * 360);
     degEl.textContent = deg + '°';
+    if (knobRing) knobRing.style.transform = `rotate(${p * 360}deg)`;
     slider.setAttribute('aria-valuenow', deg);
     placeHotspots();
   }
@@ -234,7 +269,7 @@
 
   /* ---------------- playback ---------------- */
   let playing = false, last = 0, vel = 0, dragging = false;
-  function setPlaying(v) { playing = v; playBtn.classList.toggle('on', v); }
+  function setPlaying(v) { playing = v; playBtn.classList.toggle('on', v); document.body.classList.toggle('playing', v); }
   playBtn.onclick = () => setPlaying(!playing);
   function tick(t) {
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
@@ -415,7 +450,13 @@
   requestAnimationFrame(tick);
   await ready;
   draw(true);
-  loader.classList.add('done');
+  if (intro) {
+    const minT = (cfg.intro.minTime || 3.8) * 1000;
+    const wait = Math.max(0, minT - (performance.now() - introStart));
+    if (!qs.has('nointro')) await new Promise((r) => setTimeout(r, wait));
+    intro.classList.add('out');
+    setTimeout(() => intro.remove(), 1400);
+  } else loader.classList.add('done');
   const auto = !EDIT && qs.get('autoplay') !== '0' && cfg.autoplay !== false;
   setPlaying(auto);
   if (!EDIT) setTimeout(showHint, 900);
