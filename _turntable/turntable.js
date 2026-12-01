@@ -51,7 +51,8 @@
     fs: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zm11-5h5v5h-2V6h-3zM4 15h2v3h3v2H4zm14 0h2v5h-5v-2h3z"/></svg>',
     grid: '<svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>'
   };
-  const stage = $('<div class="tt-stage"><canvas></canvas><div class="tt-hs-layer"></div></div>');
+  const stage = $('<div class="tt-stage"><div class="tt-cam"><canvas></canvas><div class="tt-hs-layer"></div></div></div>');
+  const cam = stage.querySelector('.tt-cam');
   const canvas = stage.querySelector('canvas');
   const ctx = canvas.getContext('2d');
   const hsLayer = stage.querySelector('.tt-hs-layer');
@@ -250,7 +251,7 @@
       const s = stills[stillIdx[h.still]];
       const label = h.label || (s && s.caption) || '';
       const b = $(`<button class="tt-hs off" aria-label="${label || 'Open render'}"><i></i>${label ? `<span>${label}</span>` : ''}</button>`);
-      b.addEventListener('click', (e) => { e.stopPropagation(); if (EDIT) { selectHs(i); return; } if (s) openLb(stillIdx[h.still]); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (EDIT) { selectHs(i); return; } if (s) openFromDot(i, b); });
       b.addEventListener('pointerdown', (e) => e.stopPropagation());
       hsLayer.append(b); return b;
     });
@@ -326,8 +327,10 @@
   const lb = $(`<div class="tt-lb" role="dialog" aria-modal="true">
       <figure><img alt=""><div class="tt-pano"><div></div></div><button class="tt-btn close" aria-label="Close">${ICON.close}</button>
       <button class="tt-btn prev" aria-label="Previous">${ICON.prev}</button><button class="tt-btn next" aria-label="Next">${ICON.next}</button></figure>
-      <figcaption><div class="tt-cap"><b></b><span></span></div><div class="tt-thumbs"></div></figcaption></div>`);
+      <figcaption><div class="tt-cap"><b></b><span></span></div><div class="tt-thumbs"></div></figcaption>
+      <div class="tt-portal" aria-hidden="true">${iconTxt ? inlineSvg(iconTxt) : ''}</div></div>`);
   document.body.append(lb);
+  const portal = lb.querySelector('.tt-portal');
   const lbImg = lb.querySelector('img');
   const panoWrap = lb.querySelector('.tt-pano');
   let panoEl = panoWrap.firstChild;
@@ -349,8 +352,10 @@
     panoWrap.innerHTML = '<div></div>'; panoEl = panoWrap.firstChild; lb.classList.remove('is-pano');
   }
   function showLb(i) {
+    const switching = lb.classList.contains('open') && !opening && mod(i, stills.length) !== lbI;
     lbI = mod(i, stills.length); const s = stills[lbI];
     killPano();
+    if (switching) ringBloom();
     lbImg.classList.remove('ready');
     if (s.pano) {
       lb.classList.add('is-pano');
@@ -370,8 +375,128 @@
     const on = thumbs.children[lbI]; if (on) on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     [lbI + 1, lbI - 1].forEach((j) => { const t = stills[mod(j, stills.length)]; if (!t.pano) { const p = new Image(); p.src = t.src; } });
   }
-  function openLb(i) { wasPlaying = playing; setPlaying(false); hideHint(); showLb(i); lb.classList.add('open'); lb.querySelector('.close').focus({ preventScroll: true }); }
-  function closeLb() { lb.classList.remove('open'); killPano(); if (wasPlaying) setPlaying(true); }
+  /* ---- Lithic portal transition ---- */
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches || qs.has('notransition');
+  const eio = (x) => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const eout = (x) => 1 - Math.pow(1 - x, 3);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const anim = (dur, fn, ease = eio) => new Promise((res) => {
+    const t0 = performance.now();
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k < 1) requestAnimationFrame(step); else res(); };
+    requestAnimationFrame(step);
+  });
+  let opening = false, busy = false, portalPt = null, camZoomed = false;
+  const heroCache = new Map();
+  function heroFrame(h) {          // middle of the longest run of frames where the dot is visible
+    if (heroCache.has(h)) return heroCache.get(h);
+    const vis = Array.from({ length: N }, (_, f) => !!hsAt(h, f));
+    let best = null, bestLen = 0;
+    if (!vis.every(Boolean)) {
+      for (let f = 0; f < N; f++) {
+        if (!vis[f] || vis[mod(f - 1, N)]) continue;
+        let len = 0; while (len < N && vis[mod(f + len, N)]) len++;
+        if (len > bestLen) { bestLen = len; best = mod(f + Math.floor(len / 2), N); }
+      }
+    }
+    heroCache.set(h, best); return best;
+  }
+  function ringAt(x, y, r, rot, op) {
+    const size = (2 * r) / 0.885;
+    portal.style.transform = `translate(${x - size / 2}px,${y - size / 2}px) rotate(${rot}deg)`;
+    portal.style.width = portal.style.height = size + 'px';
+    portal.style.opacity = op;
+  }
+  function lbLocal(pt) { const r = lb.getBoundingClientRect(); return { x: pt.x - r.left, y: pt.y - r.top, w: r.width, h: r.height }; }
+  function preload(i) {
+    const s = stills[i]; if (!s || s.pano) return Promise.resolve();
+    return new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = s.src; });
+  }
+  async function portalOpen(i, pt) {
+    opening = true;
+    const p = lbLocal(pt);
+    const Rmax = Math.hypot(Math.max(p.x, p.w - p.x), Math.max(p.y, p.h - p.y)) * 1.04;
+    lb.classList.add('open', 'portal');
+    lb.style.clipPath = `circle(0px at ${p.x}px ${p.y}px)`;
+    lb.classList.add('zoomin');
+    showLb(i);
+    requestAnimationFrame(() => requestAnimationFrame(() => lb.classList.remove('zoomin')));
+    await anim(1050, (k) => {
+      const r = 4 + Rmax * k;
+      lb.style.clipPath = `circle(${r}px at ${p.x}px ${p.y}px)`;
+      ringAt(p.x, p.y, r, -80 * (1 - k), k < .7 ? 1 : 1 - (k - .7) / .3);
+    }, (x) => 1 - Math.pow(1 - x, 2.4));
+    lb.style.clipPath = ''; portal.style.opacity = 0;
+    opening = false;
+    lb.querySelector('.close').focus({ preventScroll: true });
+  }
+  async function portalClose() {
+    const pt = portalPt || { x: innerWidth / 2, y: innerHeight / 2 };
+    const p = lbLocal(pt);
+    const Rmax = Math.hypot(Math.max(p.x, p.w - p.x), Math.max(p.y, p.h - p.y)) * 1.04;
+    lb.classList.add('portal');
+    await anim(800, (k) => {
+      const r = 2 + Rmax * (1 - k);
+      lb.style.clipPath = `circle(${r}px at ${p.x}px ${p.y}px)`;
+      ringAt(p.x, p.y, r, 80 * k, k < .15 ? k / .15 : k > .85 ? (1 - k) / .15 : 1);
+    }, (x) => Math.pow(x, 1.8));
+    lb.style.clipPath = `circle(0px at ${p.x}px ${p.y}px)`; portal.style.opacity = 0;
+    lb.classList.remove('open', 'portal');           // fades out while still clipped to nothing
+    await wait(420);
+    lb.style.clipPath = ''; killPano();
+  }
+  function zoomCam(pt, s, ms) {
+    const r = cam.getBoundingClientRect();
+    if (s > 1) cam.style.transformOrigin = `${pt.x - r.left}px ${pt.y - r.top}px`;
+    cam.style.transition = `transform ${ms}ms cubic-bezier(.65,0,.25,1), filter ${ms}ms`;
+    cam.style.transform = s > 1 ? `scale(${s})` : '';
+    cam.style.filter = s > 1 ? 'brightness(.8) saturate(1.1)' : '';
+    camZoomed = s > 1;
+  }
+  function ringBloom() {
+    if (REDUCED || !iconTxt) return;
+    const r0 = lb.getBoundingClientRect();
+    const cx = r0.width / 2, cy = r0.height * .45, Rm = Math.hypot(cx, cy) * 1.1;
+    anim(900, (k) => ringAt(cx, cy, 40 + Rm * k, -40 * (1 - k), k < .1 ? k / .1 : 1 - k), eout);
+  }
+  async function openFromDot(hi, el) {
+    if (busy) return; busy = true;
+    wasPlaying = playing; setPlaying(false); hideHint(); vel = 0;
+    const h = hotspots[hi], si = stillIdx[h.still];
+    if (REDUCED) { portalPt = null; showLb(si); lb.classList.add('open'); busy = false; return; }
+    const ready = preload(si);
+    const target = heroFrame(h);
+    if (target != null) {
+      let d = mod(target - pos, N); if (d > N / 2) d -= N;
+      if (Math.abs(d) > 0.6) { const p0 = pos; await anim(Math.min(1000, 280 + Math.abs(d) / N * 2600), (k) => { pos = mod(p0 + d * k, N); }); }
+      pos = target; draw(true);
+    }
+    const br = el.getBoundingClientRect();
+    portalPt = { x: br.left + br.width / 2, y: br.top + br.height / 2 };
+    zoomCam(portalPt, 1.5, 900);
+    await Promise.race([Promise.all([ready, wait(380)]), wait(1600)]);
+    await portalOpen(si, portalPt);
+    busy = false;
+  }
+  async function openLb(i, fromEl) {
+    if (busy) return; busy = true;
+    wasPlaying = playing; setPlaying(false); hideHint();
+    if (REDUCED || !fromEl) { portalPt = null; showLb(i); lb.classList.add('open'); busy = false; return; }
+    const br = fromEl.getBoundingClientRect();
+    portalPt = { x: br.left + br.width / 2, y: br.top + br.height / 2 };
+    await Promise.race([preload(i), wait(900)]);
+    await portalOpen(i, portalPt);
+    busy = false;
+  }
+  async function closeLb() {
+    if (busy || !lb.classList.contains('open')) return; busy = true;
+    if (REDUCED) { lb.classList.remove('open'); killPano(); }
+    else {
+      await portalClose();
+      if (camZoomed) { zoomCam(portalPt, 1, 800); await wait(820); }
+    }
+    busy = false;
+    if (wasPlaying) setPlaying(true);
+  }
   lb.querySelector('.close').onclick = closeLb;
   lb.querySelector('.prev').onclick = () => showLb(lbI - 1);
   lb.querySelector('.next').onclick = () => showLb(lbI + 1);
@@ -380,7 +505,7 @@
   lbImg.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
   lbImg.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) showLb(lbI + (dx < 0 ? 1 : -1)); sx = null; });
   if (stills.length < 2) { lb.querySelector('.prev').hidden = true; lb.querySelector('.next').hidden = true; thumbs.hidden = true; }
-  const galBtn = bar.querySelector('.tt-gal'); if (galBtn) galBtn.onclick = () => openLb(0);
+  const galBtn = bar.querySelector('.tt-gal'); if (galBtn) galBtn.onclick = () => openLb(0, galBtn);
 
   document.addEventListener('keydown', (e) => {
     if (lb.classList.contains('open')) {
