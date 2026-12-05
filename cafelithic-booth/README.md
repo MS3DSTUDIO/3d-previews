@@ -28,4 +28,6 @@ The opening animation (stone ring assembles, cup rises with steam, wordmark lett
 
 ## Link options
 
+Panorama renders take `vOffset` (degrees the image centre sits below the horizon), `maxPitch`, `minPitch`, `hfov`, `yaw`. `"blend": true` turns on frame blending (off by default).
+
 `?frame=36` opens on a given angle. `?autoplay=0` opens paused. `?nointro` skips the intro wait.

@@ -134,6 +134,7 @@
   const order = loadOrder();
   const firstPass = Math.min(N, Math.max(8, Math.ceil(N / 4)));
   let readyResolve; const ready = new Promise((r) => (readyResolve = r));
+  let allResolve; const allLoaded = new Promise((r) => (allResolve = r));
   (function pump() {
     let next = 0, active = 0;
     const kick = () => {
@@ -148,6 +149,7 @@
           if (loader) loader.querySelector('.bar b').style.width = lp;
           if (intro) intro.querySelector('.ti-prog b').style.width = lp;
           if (loaded === firstPass) readyResolve();
+          if (loaded === N) allResolve();
           if (i === frame || loaded === 1) draw(true);
           kick();
         };
@@ -207,7 +209,7 @@
     if (!force && Math.abs(pos - drawnPos) < 0.002) return;
     drawnPos = pos; frame = mod(Math.round(pos), N);
     const a = imgs[f0], b = imgs[f1];
-    const blend = a && b && cfg.blend !== false && t > 0.004;
+    const blend = a && b && cfg.blend === true && t > 0.004;
     const im = blend || (a && t < .5) ? a : (b && t >= .5 ? b : nearestLoaded(frame));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -269,7 +271,7 @@
     hotspots.forEach((h, i) => {
       const el = hsEls[i]; if (!el) return;
       const p0 = hsAt(h, f0), p1 = hsAt(h, f1);
-      const p = p0 && p1 ? [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t] : (t < .5 ? p0 : p1);
+      const p = cfg.blend === true ? (p0 && p1 ? [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t] : (t < .5 ? p0 : p1)) : hsAt(h, frame);
       if (!p) { el.classList.add('off'); return; }
       el.classList.remove('off');
       el.style.transform = `translate(${rect.x + p[0] * rect.w}px,${rect.y + p[1] * rect.h}px)`;
@@ -277,15 +279,18 @@
   }
 
   /* ---------------- playback ---------------- */
-  let playing = false, last = 0, vel = 0, dragging = false;
+  let playing = false, last = 0, vel = 0, dragging = false, acc = 0, touched = false;
   function setPlaying(v) { playing = v; playBtn.classList.toggle('on', v); document.body.classList.toggle('playing', v); }
-  playBtn.onclick = () => setPlaying(!playing);
+  playBtn.onclick = () => { touched = true; setPlaying(!playing); };
   function tick(t) {
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
     if (playing && !dragging) {
-      // hold on the current frame until the next one has loaded, instead of jumping
-      const need = dir > 0 ? mod(Math.floor(pos) + 1, N) : mod(Math.ceil(pos) - 1, N);
-      if (imgs[need]) pos += dir * fps * dt;
+      // whole-frame steps on a steady clock; hold if the next frame hasn't loaded yet
+      if (cfg.blend === true) { const need = dir > 0 ? mod(Math.floor(pos) + 1, N) : mod(Math.ceil(pos) - 1, N); if (imgs[need]) pos += dir * fps * dt; }
+      else {
+        pos = Math.round(pos); acc += dt * fps;
+        while (acc >= 1) { const nxt = mod(pos + dir, N); if (!imgs[nxt]) { acc = 0; break; } pos = nxt; acc -= 1; }
+      }
     } else if (!dragging && Math.abs(vel) > 0.05) { pos += vel * dt; vel *= Math.pow(0.04, dt); }
     else if (!dragging && !sliding && !busy) {   // settle on a whole frame when idle (no blended still)
       const d = Math.round(pos) - pos; if (Math.abs(d) > 0.001) pos += d * Math.min(1, dt * 14); else pos = Math.round(pos);
@@ -300,7 +305,7 @@
   const perPx = () => N / Math.max(320, W * (cfg.dragTurn || 0.9));
   stage.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    dragging = true; moved = 0; dragX = lastX = e.clientX; dragPos = pos; lastT = performance.now(); vel = 0;
+    dragging = true; touched = true; moved = 0; dragX = lastX = e.clientX; dragPos = pos; lastT = performance.now(); vel = 0;
     stage.classList.add('dragging'); stage.setPointerCapture(e.pointerId); hideHint();
   });
   stage.addEventListener('pointermove', (e) => {
@@ -324,7 +329,7 @@
   /* slider */
   let sliding = false;
   const slideTo = (e) => { const r = slider.getBoundingClientRect(); pos = clamp((e.clientX - r.left) / r.width, 0, 0.9999) * N; vel = 0; };
-  slider.addEventListener('pointerdown', (e) => { sliding = true; slider.classList.add('active'); slider.setPointerCapture(e.pointerId); setPlaying(false); hideHint(); slideTo(e); });
+  slider.addEventListener('pointerdown', (e) => { sliding = true; touched = true; slider.classList.add('active'); slider.setPointerCapture(e.pointerId); setPlaying(false); hideHint(); slideTo(e); });
   slider.addEventListener('pointermove', (e) => { if (sliding) slideTo(e); });
   const endSlide = () => { sliding = false; slider.classList.remove('active'); };
   slider.addEventListener('pointerup', endSlide); slider.addEventListener('pointercancel', endSlide);
@@ -377,7 +382,8 @@
       loadPannellum().then(() => {
         if (stills[lbI] !== s) return;
         panoViewer = window.pannellum.viewer(panoEl, { type: 'equirectangular', panorama: url, autoLoad: true, autoRotate: -2,
-          hfov: s.hfov || 100, pitch: s.pitch || 0, yaw: s.yaw || 0, minHfov: 50, maxHfov: 120, showFullscreenCtrl: false, compass: false, haov: 360, vaov: 180 });
+          hfov: s.hfov || 100, pitch: s.pitch || 0, yaw: s.yaw || 0, minHfov: 50, maxHfov: 120, showFullscreenCtrl: false, compass: false,
+          haov: 360, vaov: 180, vOffset: s.vOffset || 0, maxPitch: s.maxPitch != null ? s.maxPitch : 90, minPitch: s.minPitch != null ? s.minPitch : -90 });
       }).catch(() => { lb.classList.remove('is-pano'); lbImg.src = s.src; lbImg.classList.add('ready'); });
     } else {
       const im = new Image(); im.src = s.src;
@@ -597,6 +603,7 @@
     setTimeout(() => intro.remove(), 1400);
   } else loader.classList.add('done');
   const auto = !EDIT && qs.get('autoplay') !== '0' && cfg.autoplay !== false;
-  setPlaying(auto);
   if (!EDIT) setTimeout(showHint, 900);
+  // start turning only once every frame is in, so the first turn is as smooth as the rest
+  if (auto) allLoaded.then(() => { if (!touched && !busy && !lb.classList.contains('open')) setPlaying(true); });
 })();
