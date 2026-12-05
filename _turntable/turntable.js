@@ -384,6 +384,7 @@
         panoViewer = window.pannellum.viewer(panoEl, { type: 'equirectangular', panorama: url, autoLoad: true, autoRotate: -2,
           hfov: s.hfov || 100, pitch: s.pitch || 0, yaw: s.yaw || 0, minHfov: 50, maxHfov: 120, showFullscreenCtrl: false, compass: false,
           haov: 360, vaov: 180, vOffset: s.vOffset || 0, maxPitch: s.maxPitch != null ? s.maxPitch : 90, minPitch: s.minPitch != null ? s.minPitch : -90 });
+        if (qs.has('debug')) window.__pano = panoViewer;
       }).catch(() => { lb.classList.remove('is-pano'); lbImg.src = s.src; lbImg.classList.add('ready'); });
     } else {
       const im = new Image(); im.src = s.src;
