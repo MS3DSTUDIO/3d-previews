@@ -11,7 +11,7 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-booth/
 | `frames/000-143.webp` | 1600×900 turntable frames (from `360 final/rotate0001000-143.jpg`) |
 | `frames_m/` | 1024×576 copies for phones |
 | `stills/sNN.webp` + `t_sNN.webp` | Renders (max 2560 px) and their thumbnails |
-| `stills/pano_360.jpg` / `_m.jpg` | `Cafbooth_360.jpg` as a 6000×3000 / 4096×2048 equirectangular panorama, opened in a 360 viewer |
+| `stills/pano_360_v2.jpg` / `_m.jpg` | `Cafbooth_360 v2.jpg` (6000×3000) and a 4096×2048 copy for phones, equirectangular panorama, opened in a 360 viewer |
 | `logo.webp` | Logo in the bottom-right square |
 | `brand/` | Lithic icon, CAFÉ LITHIC wordmark (both taken from the logo SVG), Greek-key tile for the frame, granite texture for the intro |
 
