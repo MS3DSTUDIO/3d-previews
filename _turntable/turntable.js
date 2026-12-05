@@ -123,10 +123,12 @@
   /* ---------------- frames ---------------- */
   const imgs = new Array(N).fill(null);
   let loaded = 0;
-  function loadOrder() {
+  function loadOrder() {           // coarse ring of frames first (for scrubbing), then in playback order
     const seen = new Uint8Array(N), out = [];
-    for (let step = 1 << Math.ceil(Math.log2(N)); step >= 1; step >>= 1)
+    const sf = mod(parseInt(qs.get('frame') || cfg.startFrame || 0, 10) || 0, N);
+    for (let step = 1 << Math.ceil(Math.log2(N)); step >= 8; step >>= 1)
       for (let i = 0; i < N; i += step) if (!seen[i]) { seen[i] = 1; out.push(i); }
+    for (let k = 0; k < N; k++) { const i = mod(sf + dir * k, N); if (!seen[i]) { seen[i] = 1; out.push(i); } }
     return out;
   }
   const order = loadOrder();
@@ -199,11 +201,14 @@
   if (cfg.background) setBg(cfg.background, cfg.darkBackground);
 
   const bgc = document.createElement('canvas'); bgc.width = 48; bgc.height = 27; const bgx = bgc.getContext('2d');
+  let drawnPos = -1;
   function draw(force) {
-    const f = mod(Math.round(pos), N);
-    if (!force && f === frame) return;
-    frame = f;
-    const im = nearestLoaded(f);
+    const fl = Math.floor(pos), t = pos - fl, f0 = mod(fl, N), f1 = mod(fl + 1, N);
+    if (!force && Math.abs(pos - drawnPos) < 0.002) return;
+    drawnPos = pos; frame = mod(Math.round(pos), N);
+    const a = imgs[f0], b = imgs[f1];
+    const blend = a && b && cfg.blend !== false && t > 0.004;
+    const im = blend || (a && t < .5) ? a : (b && t >= .5 ? b : nearestLoaded(frame));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (im) {
@@ -218,11 +223,12 @@
         ctx.fillStyle = 'rgba(12,9,7,.28)'; ctx.fillRect(0, 0, W, H);
       }
       ctx.drawImage(im, rect.x, rect.y, rect.w, rect.h);
+      if (blend) { ctx.globalAlpha = t; ctx.drawImage(b, rect.x, rect.y, rect.w, rect.h); ctx.globalAlpha = 1; }
     }
-    const p = f / N;
+    const p = mod(pos, N) / N;
     fill.style.width = (p * 100) + '%';
     knob.style.left = (p * 100) + '%';
-    const deg = Math.round(p * 360);
+    const deg = Math.round(p * 360) % 360;
     degEl.textContent = deg + '°';
     if (knobRing) knobRing.style.transform = `rotate(${p * 360}deg)`;
     slider.setAttribute('aria-valuenow', deg);
@@ -259,9 +265,11 @@
   }
   function placeHotspots() {
     if (frame < 0) return;
+    const fl = Math.floor(pos), t = pos - fl, f0 = mod(fl, N), f1 = mod(fl + 1, N);
     hotspots.forEach((h, i) => {
       const el = hsEls[i]; if (!el) return;
-      const p = hsAt(h, frame);
+      const p0 = hsAt(h, f0), p1 = hsAt(h, f1);
+      const p = p0 && p1 ? [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t] : (t < .5 ? p0 : p1);
       if (!p) { el.classList.add('off'); return; }
       el.classList.remove('off');
       el.style.transform = `translate(${rect.x + p[0] * rect.w}px,${rect.y + p[1] * rect.h}px)`;
@@ -274,8 +282,14 @@
   playBtn.onclick = () => setPlaying(!playing);
   function tick(t) {
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
-    if (playing && !dragging) pos += dir * fps * dt;
-    else if (!dragging && Math.abs(vel) > 0.05) { pos += vel * dt; vel *= Math.pow(0.04, dt); }
+    if (playing && !dragging) {
+      // hold on the current frame until the next one has loaded, instead of jumping
+      const need = dir > 0 ? mod(Math.floor(pos) + 1, N) : mod(Math.ceil(pos) - 1, N);
+      if (imgs[need]) pos += dir * fps * dt;
+    } else if (!dragging && Math.abs(vel) > 0.05) { pos += vel * dt; vel *= Math.pow(0.04, dt); }
+    else if (!dragging && !sliding && !busy) {   // settle on a whole frame when idle (no blended still)
+      const d = Math.round(pos) - pos; if (Math.abs(d) > 0.001) pos += d * Math.min(1, dt * 14); else pos = Math.round(pos);
+    }
     pos = mod(pos, N);
     draw(false);
     requestAnimationFrame(tick);
