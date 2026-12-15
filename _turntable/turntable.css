@@ -246,3 +246,6 @@ body.framed .tt-frame .l,body.framed .tt-frame .r{animation:tt-keyy 40s linear i
 .tt-portal .cup,.tt-portal .steam-1,.tt-portal .steam-2{display:none}
 .tt-lb.zoomin figure > img{transform:scale(1.14)!important;transition:none!important}
 .tt-lb.open figure > img.ready{transition:transform 1.3s cubic-bezier(.2,.7,.2,1),opacity .45s}
+
+/* video source: drawn into the canvas, kept in the page so every browser decodes it */
+.tt-vsrc{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}

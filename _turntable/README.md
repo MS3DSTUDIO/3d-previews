@@ -1,6 +1,6 @@
 # Turntable viewer (shared)
 
-Image-sequence 360° viewer used by `cafelithic-booth/` and `cafelithic-kiosk/`. No build step, no dependencies except the bundled Pannellum 2.5.6 (`vendor/`, MIT) for panorama renders.
+360° turntable viewer (60 fps video or image sequence) used by `cafelithic-booth/` and `cafelithic-kiosk/`. No build step, no dependencies except the bundled Pannellum 2.5.6 (`vendor/`, MIT) for panorama renders.
 
 | File | What it is |
 |---|---|
@@ -11,5 +11,14 @@ Image-sequence 360° viewer used by `cafelithic-booth/` and `cafelithic-kiosk/`.
 
 ## New turntable
 
-Copy a project folder, replace `frames/`, `frames_m/`, `stills/`, `logo.webp`, and edit `turntable.json`.
+Copy a project folder, replace the video (or `frames/`), `stills/`, `logo.webp`, and edit `turntable.json`.
+
+**Video mode** (recommended): `"video": {"src": "video/x_60.mp4", "mobile": "video/x_60_m.mp4", "fps": 60, "perFrame": 4, "poster": "poster.webp"}`.
+The MP4 is downloaded whole (progress shows in the intro), then plays natively at 60 fps and loops; dragging and the slider seek it.
+`frames.count` stays the number of rendered frames (dots are keyed to those); `perFrame` is how many video frames sit between two rendered ones.
+Encode one loop with no repeated last frame, and a keyframe on every rendered frame (dragging seeks only to those, so each step decodes one frame):
+`ffmpeg -framerate 60 -i f/%04d.png -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -g 4 -keyint_min 4 -sc_threshold 0 -force_key_frames "expr:eq(mod(n,4),0)" -bf 2 -movflags +faststart x_60.mp4` (`4` = `perFrame`)
+When the camera stops (drag released, paused) it comes to rest on a rendered frame.
+
+**Image mode:** remove `video`; `frames: {count, pattern: "frames/{n}.webp", mobile, pad}` and `fps`.
 Dots take either `"track"` (one `[x, y]` or `null` per frame, 0-1 of the image) or `"keys"` (`[frame, x, y]`, `[frame, null]` = hidden from that frame).

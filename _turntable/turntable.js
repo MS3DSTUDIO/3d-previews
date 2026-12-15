@@ -32,6 +32,10 @@
   const pattern = (smallScreen && cfg.frames.mobile) ? cfg.frames.mobile : cfg.frames.pattern;
   const src = (i) => pattern.replace('{n}', String(i + start0).padStart(pad, '0'));
   const fps = cfg.fps || 24;
+  const VID = cfg.video || null;                 // video mode: one 60 fps MP4 instead of an image sequence
+  const K = VID ? (VID.perFrame || 4) : 1;       // video frames per turntable frame (hotspots stay in turntable frames)
+  const vfps = VID ? (VID.fps || 60) : fps;
+  const VN = N * K;                              // frames in the video
   const dir = cfg.direction === -1 ? -1 : 1;
   const dragDir = cfg.dragDirection === -1 ? -1 : 1;
   const stills = cfg.stills || [];
@@ -123,6 +127,45 @@
   /* ---------------- frames ---------------- */
   const imgs = new Array(N).fill(null);
   let loaded = 0;
+  let readyResolve; const ready = new Promise((r) => (readyResolve = r));
+  let allResolve; const allLoaded = new Promise((r) => (allResolve = r));
+  function progress(p) {
+    const w = (100 * p) + '%'; loadBar.style.width = w;
+    if (loader) loader.querySelector('.bar b').style.width = w;
+    if (intro) intro.querySelector('.ti-prog b').style.width = w;
+  }
+  let vid = null, vReady = false, poster = null;
+  if (VID) {
+    vid = document.createElement('video');
+    vid.className = 'tt-vsrc'; vid.muted = vid.defaultMuted = true; vid.playsInline = true; vid.loop = true; vid.preload = 'auto';
+    vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('aria-hidden', 'true');
+    stage.append(vid);
+    if (VID.poster) { const im = new Image(); im.src = VID.poster; im.decode().then(() => { poster = im; draw(true); }, () => {}); }
+    const phone = (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600) || Math.max(innerWidth, innerHeight) * (devicePixelRatio || 1) < 1100;
+    const url = (phone && VID.mobile) ? VID.mobile : VID.src;
+    (async () => {
+      let srcUrl = url;
+      try {               // download the whole file first, so every seek is local and instant
+        const r = await fetch(url); if (!r.ok) throw new Error(r.status);
+        const total = +r.headers.get('content-length') || 0;
+        let blob;
+        if (r.body && total) {
+          const rd = r.body.getReader(), parts = []; let got = 0;
+          for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; progress(Math.min(1, got / total)); }
+          blob = new Blob(parts, { type: 'video/mp4' });
+        } else blob = await r.blob();
+        srcUrl = URL.createObjectURL(blob);
+      } catch (e) { /* stream it instead */ }
+      vid.src = srcUrl;
+      await new Promise((res) => { if (vid.readyState >= 2) res(); else { vid.addEventListener('loadeddata', res, { once: true }); vid.addEventListener('error', res, { once: true }); } });
+      if (vid.videoWidth) {
+        vid.currentTime = vTime(pos);
+        await new Promise((res) => { vid.addEventListener('seeked', res, { once: true }); setTimeout(res, 1500); });
+        shownV = vIndex(pos); vReady = true;
+      }
+      progress(1); draw(true); readyResolve(); allResolve();
+    })();
+  }
   function loadOrder() {           // coarse ring of frames first (for scrubbing), then in playback order
     const seen = new Uint8Array(N), out = [];
     const sf = mod(parseInt(qs.get('frame') || cfg.startFrame || 0, 10) || 0, N);
@@ -131,11 +174,9 @@
     for (let k = 0; k < N; k++) { const i = mod(sf + dir * k, N); if (!seen[i]) { seen[i] = 1; out.push(i); } }
     return out;
   }
-  const order = loadOrder();
+  const order = VID ? [] : loadOrder();
   const firstPass = Math.min(N, Math.max(8, Math.ceil(N / 4)));
-  let readyResolve; const ready = new Promise((r) => (readyResolve = r));
-  let allResolve; const allLoaded = new Promise((r) => (allResolve = r));
-  (function pump() {
+  if (!VID) (function pump() {
     let next = 0, active = 0;
     const kick = () => {
       while (active < 6 && next < order.length) {
@@ -208,14 +249,21 @@
     const fl = Math.floor(pos), t = pos - fl, f0 = mod(fl, N), f1 = mod(fl + 1, N);
     if (!force && Math.abs(pos - drawnPos) < 0.002) return;
     drawnPos = pos; frame = mod(Math.round(pos), N);
-    const a = imgs[f0], b = imgs[f1];
-    const blend = a && b && cfg.blend === true && t > 0.004;
-    const im = blend || (a && t < .5) ? a : (b && t >= .5 ? b : nearestLoaded(frame));
+    let a = null, b = null, blend = false, im = null, iw = 0, ih = 0;
+    if (VID) {
+      if (vReady && vid.readyState >= 2) { im = vid; iw = vid.videoWidth; ih = vid.videoHeight; }
+      else if (poster) { im = poster; iw = poster.naturalWidth; ih = poster.naturalHeight; }
+    } else {
+      a = imgs[f0]; b = imgs[f1];
+      blend = a && b && cfg.blend === true && t > 0.004;
+      im = blend || (a && t < .5) ? a : (b && t >= .5 ? b : nearestLoaded(frame));
+      if (im) { iw = im.naturalWidth; ih = im.naturalHeight; }
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (im) {
-      sampleBg(im);
-      rect = fitRect(im.naturalWidth, im.naturalHeight);
+    if (im && iw) {
+      if (VID ? poster : im) sampleBg(VID ? poster : im);
+      rect = fitRect(iw, ih);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingQuality = 'high';
       if (cfg.backdrop !== false && (rect.w < W - 1 || rect.h < H - 1)) {
@@ -267,11 +315,12 @@
   }
   function placeHotspots() {
     if (frame < 0) return;
-    const fl = Math.floor(pos), t = pos - fl, f0 = mod(fl, N), f1 = mod(fl + 1, N);
+    const P = VID && vReady && shownV >= 0 ? posFromVFrame(shownV) : pos;
+    const fl = Math.floor(P), t = P - fl, f0 = mod(fl, N), f1 = mod(fl + 1, N);
     hotspots.forEach((h, i) => {
       const el = hsEls[i]; if (!el) return;
       const p0 = hsAt(h, f0), p1 = hsAt(h, f1);
-      const p = cfg.blend === true ? (p0 && p1 ? [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t] : (t < .5 ? p0 : p1)) : hsAt(h, frame);
+      const p = (cfg.blend === true || VID) ? (p0 && p1 ? [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t] : (t < .5 ? p0 : p1)) : hsAt(h, frame);
       if (!p) { el.classList.add('off'); return; }
       el.classList.remove('off');
       el.style.transform = `translate(${rect.x + p[0] * rect.w}px,${rect.y + p[1] * rect.h}px)`;
@@ -280,10 +329,64 @@
 
   /* ---------------- playback ---------------- */
   let playing = false, last = 0, vel = 0, dragging = false, acc = 0, touched = false;
-  function setPlaying(v) { playing = v; playBtn.classList.toggle('on', v); document.body.classList.toggle('playing', v); }
+  function setPlaying(v) {
+    playing = v; playBtn.classList.toggle('on', v); document.body.classList.toggle('playing', v);
+    if (VID && vReady) {
+      if (v) { seekWant = -1; const pr = vid.play(); if (pr && pr.catch) pr.catch(() => { if (playing) setPlaying(false); }); }
+      else { vid.pause(); if (shownV >= 0) pos = posFromVFrame(shownV); }
+    }
+  }
+
+  /* ---------------- video ---------------- */
+  function vIndex(p) { return mod(Math.round((dir > 0 ? p : N - p) * K), VN); }
+  function vTime(p) { return (vIndex(p) + 0.5) / vfps; }
+  function vKey(p) { return mod(Math.round(dir > 0 ? p : N - p), N) * K; }   // rendered frames are keyframes: seeking there decodes one frame
+  function posFromVFrame(k) { const p = k / K; return mod(dir > 0 ? p : N - p, N); }
+  let seeking = false, seekWant = -1, shownV = -1;
+  function seekTo(p) {                 // one seek in flight at a time; the latest target wins
+    if (!vReady) return;
+    const k = vKey(p); seekWant = k;
+    if (seeking || k === shownV) return;
+    seeking = true; vid.currentTime = (k + 0.5) / vfps;
+  }
+  function vSettle() {
+    return new Promise((res) => {
+      if (!VID || !vReady) return res();
+      seekTo(pos); setTimeout(res, 900);
+      const chk = () => { if (!seeking && shownV === vKey(pos)) res(); else requestAnimationFrame(chk); }; chk();
+    });
+  }
+  const hasRVFC = !!vid && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+  if (vid) {
+    vid.addEventListener('seeked', () => {
+      seeking = false; shownV = mod(Math.floor(vid.currentTime * vfps + 1e-4), VN);
+      draw(true);
+      if (!playing && seekWant >= 0 && seekWant !== shownV) seekTo(posFromVFrame(seekWant));
+    });
+    if (hasRVFC) {
+      const onFrame = (now, meta) => {        // draw exactly when the video presents a new frame
+        if (playing) { shownV = mod(Math.round(meta.mediaTime * vfps), VN); if (!dragging) pos = posFromVFrame(shownV); draw(true); }
+        vid.requestVideoFrameCallback(onFrame);
+      };
+      vid.requestVideoFrameCallback(onFrame);
+    }
+  }
   playBtn.onclick = () => { touched = true; setPlaying(!playing); };
   function tick(t) {
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+    if (VID) {
+      if (playing && !dragging) {
+        if (!hasRVFC && vReady) { shownV = mod(Math.floor(vid.currentTime * vfps), VN); pos = posFromVFrame(shownV); }
+      } else if (!dragging && Math.abs(vel) > 0.05) { pos += vel * dt; vel *= Math.pow(0.04, dt); }
+      else if (!dragging && !sliding && !busy) {   // come to rest on a rendered frame, not an in-between one
+        const d = Math.round(pos) - pos; if (Math.abs(d) > 0.001) pos += d * Math.min(1, dt * 14); else pos = Math.round(pos);
+      }
+      pos = mod(pos, N);
+      if (!playing) seekTo(pos);
+      draw(false);
+      requestAnimationFrame(tick);
+      return;
+    }
     if (playing && !dragging) {
       // whole-frame steps on a steady clock; hold if the next frame hasn't loaded yet
       if (cfg.blend === true) { const need = dir > 0 ? mod(Math.floor(pos) + 1, N) : mod(Math.ceil(pos) - 1, N); if (imgs[need]) pos += dir * fps * dt; }
@@ -490,6 +593,7 @@
       let d = mod(target - pos, N); if (d > N / 2) d -= N;
       if (Math.abs(d) > 0.6) { const p0 = pos; await anim(Math.min(1000, 280 + Math.abs(d) / N * 2600), (k) => { pos = mod(p0 + d * k, N); }); }
       pos = target; draw(true);
+      await vSettle();
     }
     const br = el.getBoundingClientRect();
     portalPt = { x: br.left + br.width / 2, y: br.top + br.height / 2 };
@@ -603,6 +707,7 @@
     intro.classList.add('out');
     setTimeout(() => intro.remove(), 1400);
   } else loader.classList.add('done');
+  if (qs.has('debug')) window.__tt = { get pos() { return pos; }, get shownV() { return shownV; }, get playing() { return playing; }, get seeking() { return seeking; }, vid, setPlaying };
   const auto = !EDIT && qs.get('autoplay') !== '0' && cfg.autoplay !== false;
   if (!EDIT) setTimeout(showHint, 900);
   // start turning only once every frame is in, so the first turn is as smooth as the rest
