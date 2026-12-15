@@ -8,9 +8,11 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-booth/
 |---|---|
 | `index.html` | Page shell; the viewer code is shared in `../_turntable/` |
 | `turntable.json` | Everything editable: title, frame count, speed, logo link, renders, dots |
-| `video/booth_60.mp4` | The turntable as one 60 fps loop, 1600×900 (572 frames, 9.5 s per turn): the 143 renders from `360 final/` with 3 frames generated between each pair (RIFE 4.9) |
+| `video/booth_60.mp4` | The turntable as one 60 fps loop, 1600×900 (572 frames, 9.5 s per turn): the 143 renders from `360 final/` with 3 frames generated between each pair (RIFE 4.9); used only while it autoplays |
 | `video/booth_60_m.mp4` | 1280×720 copy for phones |
 | `poster.webp` | First frame, shown while the video downloads |
+| `frames/000-142.webp` | The 143 rendered frames, 1600×900: shown when you drag, use the slider or pause (instant, no AI frames) |
+| `frames_m/` | 1024×576 copies for phones |
 | `stills/sNN.webp` + `t_sNN.webp` | Renders (max 2560 px) and their thumbnails |
 | `stills/pano_360_v3.jpg` / `_m.jpg` | `Cafbooth_360 v2.jpg` corrected to a full sphere (6000×3000, horizon centred, the render was shifted 34.2° down; the 34° cap overhead, missing from the render, filled from the surrounding roof) plus a 4096×2048 copy for phones |
 | `logo.webp` | Logo in the bottom-right square |

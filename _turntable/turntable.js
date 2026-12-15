@@ -134,7 +134,7 @@
     if (loader) loader.querySelector('.bar b').style.width = w;
     if (intro) intro.querySelector('.ti-prog b').style.width = w;
   }
-  let vid = null, vReady = false, poster = null;
+  let vid = null, vReady = false, vLive = false, fromVideo = false, poster = null;
   if (VID) {
     vid = document.createElement('video');
     vid.className = 'tt-vsrc'; vid.muted = vid.defaultMuted = true; vid.playsInline = true; vid.loop = true; vid.preload = 'auto';
@@ -174,9 +174,9 @@
     for (let k = 0; k < N; k++) { const i = mod(sf + dir * k, N); if (!seen[i]) { seen[i] = 1; out.push(i); } }
     return out;
   }
-  const order = VID ? [] : loadOrder();
+  const order = (VID && !cfg.frames.pattern) ? [] : loadOrder();
   const firstPass = Math.min(N, Math.max(8, Math.ceil(N / 4)));
-  if (!VID) (function pump() {
+  const pump = function () {
     let next = 0, active = 0;
     const kick = () => {
       while (active < 6 && next < order.length) {
@@ -185,10 +185,12 @@
         const done = () => {
           active--; loaded++;
           if (im.naturalWidth) imgs[i] = im;
-          loadBar.style.width = (100 * loaded / N) + '%';
-          const lp = (100 * Math.min(1, loaded / firstPass)) + '%';
-          if (loader) loader.querySelector('.bar b').style.width = lp;
-          if (intro) intro.querySelector('.ti-prog b').style.width = lp;
+          if (!VID) {
+            loadBar.style.width = (100 * loaded / N) + '%';
+            const lp = (100 * Math.min(1, loaded / firstPass)) + '%';
+            if (loader) loader.querySelector('.bar b').style.width = lp;
+            if (intro) intro.querySelector('.ti-prog b').style.width = lp;
+          }
           if (loaded === firstPass) readyResolve();
           if (loaded === N) allResolve();
           if (i === frame || loaded === 1) draw(true);
@@ -198,7 +200,8 @@
       }
     };
     kick();
-  })();
+  };
+  if (!VID) pump(); else if (cfg.frames.pattern) allLoaded.then(pump);   // video plays; rendered frames answer drag and slider instantly
 
   /* ---------------- drawing ---------------- */
   let W = 0, H = 0, dpr = 1, rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -250,10 +253,10 @@
     if (!force && Math.abs(pos - drawnPos) < 0.002) return;
     drawnPos = pos; frame = mod(Math.round(pos), N);
     let a = null, b = null, blend = false, im = null, iw = 0, ih = 0;
-    if (VID) {
-      if (vReady && vid.readyState >= 2) { im = vid; iw = vid.videoWidth; ih = vid.videoHeight; }
-      else if (poster) { im = poster; iw = poster.naturalWidth; ih = poster.naturalHeight; }
-    } else {
+    fromVideo = false;
+    if (VID && vReady && vid.readyState >= 2 && (vLive || !imgs[frame])) { im = vid; iw = vid.videoWidth; ih = vid.videoHeight; fromVideo = true; }
+    else if (VID && !imgs[frame] && !nearestLoaded(frame)) { if (poster) { im = poster; iw = poster.naturalWidth; ih = poster.naturalHeight; } }
+    else {
       a = imgs[f0]; b = imgs[f1];
       blend = a && b && cfg.blend === true && t > 0.004;
       im = blend || (a && t < .5) ? a : (b && t >= .5 ? b : nearestLoaded(frame));
@@ -262,7 +265,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (im && iw) {
-      if (VID ? poster : im) sampleBg(VID ? poster : im);
+      const bgSrc = VID ? (poster || imgs[frame]) : im; if (bgSrc) sampleBg(bgSrc);
       rect = fitRect(iw, ih);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingQuality = 'high';
@@ -315,7 +318,7 @@
   }
   function placeHotspots() {
     if (frame < 0) return;
-    const P = VID && vReady && shownV >= 0 ? posFromVFrame(shownV) : pos;
+    const P = fromVideo && shownV >= 0 ? posFromVFrame(shownV) : pos;
     const fl = Math.floor(P), t = P - fl, f0 = mod(fl, N), f1 = mod(fl + 1, N);
     hotspots.forEach((h, i) => {
       const el = hsEls[i]; if (!el) return;
@@ -332,8 +335,17 @@
   function setPlaying(v) {
     playing = v; playBtn.classList.toggle('on', v); document.body.classList.toggle('playing', v);
     if (VID && vReady) {
-      if (v) { seekWant = -1; const pr = vid.play(); if (pr && pr.catch) pr.catch(() => { if (playing) setPlaying(false); }); }
-      else { vid.pause(); if (shownV >= 0) pos = posFromVFrame(shownV); }
+      if (v) {
+        seekWant = -1;
+        const go = () => { if (!playing) return; const pr = vid.play(); if (pr && pr.catch) pr.catch(() => { if (playing) setPlaying(false); }); };
+        const k = vKey(pos);
+        if (!seeking && shownV === k) go();
+        else { seeking = true; vid.currentTime = (k + 0.5) / vfps; vid.addEventListener('seeked', go, { once: true }); }
+      } else {
+        vid.pause();
+        if (vLive && shownV >= 0) pos = posFromVFrame(shownV);
+        vLive = false;
+      }
     }
   }
 
@@ -351,7 +363,7 @@
   }
   function vSettle() {
     return new Promise((res) => {
-      if (!VID || !vReady) return res();
+      if (!VID || !vReady || imgs[mod(Math.round(pos), N)]) return res();
       seekTo(pos); setTimeout(res, 900);
       const chk = () => { if (!seeking && shownV === vKey(pos)) res(); else requestAnimationFrame(chk); }; chk();
     });
@@ -365,7 +377,9 @@
     });
     if (hasRVFC) {
       const onFrame = (now, meta) => {        // draw exactly when the video presents a new frame
-        if (playing) { shownV = mod(Math.round(meta.mediaTime * vfps), VN); if (!dragging) pos = posFromVFrame(shownV); draw(true); }
+        shownV = mod(Math.round(meta.mediaTime * vfps), VN);
+        if (playing && !vid.paused) { vLive = true; if (!dragging) pos = posFromVFrame(shownV); }
+        draw(true);
         vid.requestVideoFrameCallback(onFrame);
       };
       vid.requestVideoFrameCallback(onFrame);
@@ -376,13 +390,13 @@
     const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
     if (VID) {
       if (playing && !dragging) {
-        if (!hasRVFC && vReady) { shownV = mod(Math.floor(vid.currentTime * vfps), VN); pos = posFromVFrame(shownV); }
+        if (!hasRVFC && vReady && !vid.paused) { vLive = true; shownV = mod(Math.floor(vid.currentTime * vfps), VN); pos = posFromVFrame(shownV); }
       } else if (!dragging && Math.abs(vel) > 0.05) { pos += vel * dt; vel *= Math.pow(0.04, dt); }
       else if (!dragging && !sliding && !busy) {   // come to rest on a rendered frame, not an in-between one
         const d = Math.round(pos) - pos; if (Math.abs(d) > 0.001) pos += d * Math.min(1, dt * 14); else pos = Math.round(pos);
       }
       pos = mod(pos, N);
-      if (!playing) seekTo(pos);
+      if (!playing && !imgs[mod(Math.round(pos), N)]) seekTo(pos);   // frame image not in yet: seek the video instead
       draw(false);
       requestAnimationFrame(tick);
       return;
@@ -707,7 +721,7 @@
     intro.classList.add('out');
     setTimeout(() => intro.remove(), 1400);
   } else loader.classList.add('done');
-  if (qs.has('debug')) window.__tt = { get pos() { return pos; }, get shownV() { return shownV; }, get playing() { return playing; }, get seeking() { return seeking; }, vid, setPlaying };
+  if (qs.has('debug')) window.__tt = { get pos() { return pos; }, get shownV() { return shownV; }, get playing() { return playing; }, get seeking() { return seeking; }, get fromVideo() { return fromVideo; }, get frame() { return frame; }, get imgsLoaded() { return imgs.filter(Boolean).length; }, vid, setPlaying };
   const auto = !EDIT && qs.get('autoplay') !== '0' && cfg.autoplay !== false;
   if (!EDIT) setTimeout(showHint, 900);
   // start turning only once every frame is in, so the first turn is as smooth as the rest
