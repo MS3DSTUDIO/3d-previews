@@ -44,7 +44,7 @@ const CONFIG = {
   ],
   drinkEvery: 3.4,                  // seconds between drinks while the machine is on
   dialZoom: 2.7, dialYaw: -0.3,     // close-up on the dial
-  sfx: { open: 'sfx/open.mp3', foam: 'sfx/foam.mp3', reveal: 'sfx/reveal.mp3', close: 'sfx/close.mp3', dial: 'sfx/dial.mp3', sw: id => `sfx/switch-${id}.mp3` },
+  sfx: { open: 'sfx/open.mp3', foam: 'sfx/foam.mp3', reveal: 'sfx/reveal.mp3', close: 'sfx/close.mp3', dial: 'sfx/dial.mp3', sw: id => `sfx/switch-${id}.mp3?v=2` },
   volume: .8,
 };
 
