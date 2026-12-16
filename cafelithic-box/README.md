@@ -31,8 +31,8 @@ The **Cinematic** button (or `C`) plays a 10-second sequence: four camera shots 
 spout and tray, hero pull-back) with letterbox bars. Where a colourway has a character film in `cine/`, it is laid over the
 shots as a double exposure (the film is on pure black and blended with `mix-blend-mode: screen`) and its poem is captioned.
 Films so far, all generated in Google Flow from the idol images: `cine/power.mp4` (The Emperor, 720p), `cine/balance.mp4`
-(The Youth) and `cine/wisdom.mp4` (The Philosopher) — the last two were generated at 360p and upscaled to 720p. Calm (The
-Athlete) and Courage (The Warrior) play the camera shots without a film until theirs are added in `CONFIG.cinematic.cast`.
+(The Youth), `cine/wisdom.mp4` (The Philosopher), `cine/calm.mp4` (The Athlete) and `cine/courage.mp4` (The Warrior, 720p).
+The Youth, Philosopher and Athlete were generated at 360p and upscaled to 720p.
 Each cast entry takes `video`, `lines` (`[second, caption]`), and optionally `gain` (film strength; pale marble needs about
 half) and `tone` (a CSS filter that grades the film to the colourway).
 

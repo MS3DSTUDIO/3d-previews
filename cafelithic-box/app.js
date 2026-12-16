@@ -49,6 +49,8 @@ const CONFIG = {
       power: { video: 'cine/power.mp4', lines: [[.4, 'I was stone before the kingdoms woke.'], [3.6, 'Fire gave me a crown.'], [5.9, 'Pour, and the morning kneels.'], [7.9, 'I was born to rule.']] },   // [second the line starts, text]
       balance: { video: 'cine/balance.mp4', lines: [[.8, 'I stand between the hurry and the hush.'], [3.5, 'Stone below, steam above.'], [5.8, 'One breath. One measured pour.'], [8.2, 'Master the balance.']], gain: .5, tone: 'grayscale(.85) sepia(.12) hue-rotate(165deg) contrast(1.3) brightness(.62)' },   // gain = film strength (pale statues need less), tone = CSS grade of the film
       wisdom: { video: 'cine/wisdom.mp4', lines: [[.5, 'I have watched a thousand mornings.'], [3.0, 'Each cup, a question answered.'], [5.5, 'Marble keeps what time forgets.'], [7.7, 'Wisdom never ages.']], gain: .5, tone: 'sepia(.5) saturate(1.15) contrast(1.3) brightness(.6)' },
+      calm: { video: 'cine/calm.mp4', lines: [[.8, 'Strength needs no thunder.'], [2.7, 'Still as green stone, deep as the forest.'], [5.6, 'I pour without a word.'], [7.6, 'Rule in silence.']], gain: .9, tone: 'saturate(1.15) contrast(1.4) brightness(.8)' },
+      courage: { video: 'cine/courage.mp4', lines: [[1.0, 'I was forged where the earth burns red.'], [3.1, 'No dawn has made me kneel.'], [5.2, 'Drink, and face the day.'], [7.1, 'Fearless by nature.']], gain: .62, tone: 'sepia(.35) saturate(1.35) contrast(1.2) brightness(.72)' },
     },
   },
   drinkEvery: 3.4,                  // seconds between drinks while the machine is on
