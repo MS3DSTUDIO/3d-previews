@@ -421,7 +421,10 @@ function endCinematic() {
 }
 function tickCinematic(dt) {
   if (!cine.on) return;
-  const D = CONFIG.cinematic.seconds, fadeEl = $('cineFade'); cine.t += dt; const t = cine.t;
+  const D = CONFIG.cinematic.seconds, fadeEl = $('cineFade');
+  const filmOn = cine.phase === 'run' && cine.cast && !cineVid.paused && cineVid.readyState > 1;
+  cine.t = filmOn ? Math.max(cine.t, cineVid.currentTime) : cine.t + dt;      // the film's clock leads, so shots and speech stay together on slow devices
+  const t = cine.t;
   if (t < 0) { fadeEl.style.opacity = clamp(1 + t / .45 + .25); return; }                    // dip to black, then the machine is out of its box
   if (cine.phase === 'in') {
     cine.phase = 'run'; openT = T_OPEN; openDir = 0; isOpen = true; $('openBtn').setAttribute('aria-pressed', true); $('openLabel').textContent = 'Close the box';
@@ -514,7 +517,7 @@ window.addEventListener('keydown', e => {
 const STILL = new URLSearchParams(location.search).has('still');   // test mode: frames are drawn only on request
 let last = performance.now(), lastSig = '', warm = 60;
 function tick(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const rdt = Math.min(.3, Math.max(0, (now - last) / 1000)), dt = Math.min(.05, rdt); last = now;
   if (openDir) {
     const before = openT; openT = clamp(openT + dt * openDir * (openDir > 0 ? 1 : 1.7), 0, T_OPEN);
     if (openDir > 0) for (const [at, name] of cue) if (before < at && openT >= at) play(CONFIG.sfx[name]);
@@ -529,7 +532,7 @@ function tick(now) {
     yaw += vel * dt; vel *= Math.pow(.04, dt);
     if (idle && !touched) yaw = CONFIG.yaw + Math.sin(now / 2600) * .16;
   }
-  tickCinematic(dt); tickDial(dt, now);
+  tickCinematic(rdt); tickDial(dt, now);
   if (focus && openT < T_OPEN - .01) setFocus(false);
   zoomT = clamp(zoomT + dt / (focus ? 1.1 : .8) * (focus ? 1 : -1));
   const sig = (cine.on ? cine.t.toFixed(3) : '') + yaw.toFixed(5) + openT.toFixed(4) + fitScale.toFixed(3) + zoomT.toFixed(4) + dial.pivot.rotation.z.toFixed(4) + dial.k.toFixed(3) + (current ? current.o.id : '') + canvas.width + 'x' + canvas.height;
