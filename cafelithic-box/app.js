@@ -42,6 +42,13 @@ const CONFIG = {
     { name: 'Espresso', sub: 'Single shot' }, { name: 'Doppio', sub: 'Double shot' }, { name: 'Americano', sub: 'Long black' },
     { name: 'Cappuccino', sub: 'Foam crown' }, { name: 'Latte Macchiato', sub: 'Three layers' },
   ],
+  cinematic: {                      // the 10-second cinematic view
+    seconds: 10,
+    // per colourway: the talking character (video on black, shown as a double exposure) and the lines of its poem
+    cast: {
+      power: { video: 'cine/power.mp4', lines: [[.4, 'I was stone before the kingdoms woke.'], [3.6, 'Fire gave me a crown.'], [5.9, 'Pour, and the morning kneels.'], [7.9, 'I was born to rule.']] },   // [second the line starts, text]
+    },
+  },
   drinkEvery: 3.4,                  // seconds between drinks while the machine is on
   dialZoom: 2.7, dialYaw: -0.3,     // close-up on the dial
   sfx: { open: 'sfx/open.mp3', foam: 'sfx/foam.mp3', reveal: 'sfx/reveal.mp3', close: 'sfx/close.mp3', dial: 'sfx/dial.mp3', sw: id => `sfx/switch-${id}.mp3?v=3` },
@@ -277,9 +284,13 @@ function fitCamera() {
 /* crop of the virtual 16:9 frame shown in the panel; the photo and the 3D zoom together so they stay registered */
 const _v = new THREE.Vector3();
 function applyView() {
-  const { cw, ch, fullW, fullH, x0, y0 } = view, k = ease(zoomT), z = 1 + (zoomMax() - 1) * k;
+  const { cw, ch, fullW, fullH, x0, y0 } = view, k = ease(zoomT), z = cineView ? cineView.z : 1 + (zoomMax() - 1) * k;
   let x = (x0 + cw / 2) * z - cw / 2, y = (y0 + ch / 2) * z - ch / 2;
-  if (k > 0 && dial.pivot.parent) {
+  if (cineView) {
+    machineG.localToWorld(_v.copy(cineView.p)).project(projCam);
+    const px = (_v.x * .5 + .5) * fullW, py = (1 - (_v.y * .5 + .5)) * fullH, m = cineView.mix;
+    x = THREE.MathUtils.lerp(x, px * z - cw * cineView.cx, m); y = THREE.MathUtils.lerp(y, py * z - ch * .5, m);
+  } else if (k > 0 && dial.pivot.parent) {
     dial.pivot.getWorldPosition(_v).project(projCam);
     const px = (_v.x * .5 + .5) * fullW, py = (1 - (_v.y * .5 + .5)) * fullH;
     x = THREE.MathUtils.lerp(x, px * z - cw * .5, k); y = THREE.MathUtils.lerp(y, py * z - ch * .47, k);
@@ -290,7 +301,7 @@ function applyView() {
   if (css !== view.css) { view.css = css; const [size, pos] = css.split('|'); for (const el of bgs) { el.style.backgroundSize = size; el.style.backgroundPosition = pos; } }
 }
 const zoomMax = () => small ? Math.min(CONFIG.dialZoom, 2.2) : CONFIG.dialZoom;
-let zoomT = 0, focus = false;
+let zoomT = 0, focus = false, cineView = null;
 let fitScale = 1;
 new ResizeObserver(() => { fitCamera(); warm = 30; }).observe(panel);
 
@@ -304,7 +315,7 @@ function play(url, vol = 1) {
   } catch (e) { /* sound is optional */ }
 }
 $('sndBtn').addEventListener('click', e => {
-  soundOn = !soundOn; e.currentTarget.setAttribute('aria-pressed', soundOn);
+  soundOn = !soundOn; $('cineVid').muted = !soundOn; e.currentTarget.setAttribute('aria-pressed', soundOn);
   if (!soundOn) for (const k in players) players[k].pause();
 });
 
@@ -358,7 +369,7 @@ function stepDrink(dir = 1, user = false) {
   dial.lastStep = performance.now(); if (user || focus) play(CONFIG.sfx.dial, .9);
 }
 function tickDial(dt, now) {
-  if (openT >= T_OPEN && !dial.anim && now - dial.lastStep > CONFIG.drinkEvery * 1000) stepDrink(1);
+  if (openT >= T_OPEN && !cine.on && !dial.anim && now - dial.lastStep > CONFIG.drinkEvery * 1000) stepDrink(1);
   if (openT < T_OPEN) dial.lastStep = now;
   const a = dial.anim; if (!a) return;
   a.t = Math.min(1, a.t + dt / .62);
@@ -369,7 +380,7 @@ function tickDial(dt, now) {
   if (a.t >= 1) { dial.turns += a.dir; dial.k = 1; dial.anim = null; }
 }
 function setFocus(on) {
-  if (on === focus || (on && openT < T_OPEN - .01)) return;
+  if (on === focus || (on && cine.on) || (on && openT < T_OPEN - .01)) return;
   focus = on; panel.classList.toggle('focus', on); hideHint();
   if (on) { idle = false; touched = true; vel = 0; spin = { t: 0, from: yaw, to: CONFIG.dialYaw + Math.round((yaw - CONFIG.dialYaw) / 6.2832) * 6.2832, done: true, apply() {} }; dial.lastStep = performance.now(); }
 }
@@ -383,12 +394,66 @@ function placeHotspot() {
   }
   hs.classList.toggle('on', show);
 }
+/* ------------------------------------------------------------ cinematic view */
+const PT = { dial: [.002, .35, .115], ledL: [-.07, .392, .09], ledR: [.075, .392, .09], spout: [.002, .25, .07], tray: [0, .085, .1], body: [0, .235, 0] };
+const SHOTS = [   // t0, t1, point from → to (machine space), zoom from → to, yaw from → to
+  { t0: 0,   t1: 2.6, a: PT.dial,  b: PT.dial, z: [3.7, 3.05], yaw: [-.1, -.36] },
+  { t0: 2.6, t1: 5.0, a: PT.ledL,  b: PT.ledR, z: [3.2, 3.2],  yaw: [-.78, -.56] },
+  { t0: 5.0, t1: 7.4, a: PT.spout, b: PT.tray, z: [2.9, 2.45], yaw: [.36, .1] },
+  { t0: 7.4, t1: 10,  a: PT.body,  b: PT.body, z: [2.0, 1.0],  yaw: [-.16, CONFIG.yaw], out: true },
+];
+const cine = { on: false, t: 0, phase: '', cast: null, line: -1, p: new THREE.Vector3(), shot: -1 };
+const cineVid = $('cineVid');
+function startCinematic() {
+  if (cine.on || switching || !current) return;
+  setFocus(false); hideHint(); idle = false; touched = true; vel = 0; spin = null;
+  Object.assign(cine, { on: true, t: -0.45, phase: 'in', cast: CONFIG.cinematic.cast[current.o.id] || null, line: -1, shot: -1 });
+  panel.classList.add('cinema'); panel.classList.toggle('has-cast', !!cine.cast);
+  for (const k in players) players[k].pause();
+  if (cine.cast) { cineVid.src = cine.cast.video; cineVid.muted = !soundOn; cineVid.volume = CONFIG.volume; cineVid.currentTime = 0; cineVid.load(); }
+  $('cineCap').textContent = '';
+}
+function endCinematic() {
+  if (!cine.on) return;
+  cine.on = false; cineView = null; panel.classList.remove('cinema', 'playing'); $('cineFade').style.opacity = 0;
+  try { cineVid.pause(); } catch (e) { /* not loaded */ }
+  yaw = CONFIG.yaw; warm = 40;
+}
+function tickCinematic(dt) {
+  if (!cine.on) return;
+  const D = CONFIG.cinematic.seconds, fadeEl = $('cineFade'); cine.t += dt; const t = cine.t;
+  if (t < 0) { fadeEl.style.opacity = clamp(1 + t / .45 + .25); return; }                    // dip to black, then the machine is out of its box
+  if (cine.phase === 'in') {
+    cine.phase = 'run'; openT = T_OPEN; openDir = 0; isOpen = true; $('openBtn').setAttribute('aria-pressed', true); $('openLabel').textContent = 'Close the box';
+    panel.classList.add('playing');
+    if (cine.cast) cineVid.play().catch(() => {}); else play(CONFIG.sfx.sw(current.o.id));
+  }
+  if (t >= D + .5) return endCinematic();
+  const i = Math.max(0, SHOTS.findIndex(s => t < s.t1)), s = SHOTS[t >= D ? SHOTS.length - 1 : i], u = clamp((t - s.t0) / (s.t1 - s.t0)), e = s.out ? ease(u) : u * (2 - u) * .55 + u * .45;
+  if (i !== cine.shot) { cine.shot = i; if (i === 0 || i === 2) stepDrink(1); }
+  yaw = THREE.MathUtils.lerp(s.yaw[0], s.yaw[1], e);
+  cine.p.set(THREE.MathUtils.lerp(s.a[0], s.b[0], e), THREE.MathUtils.lerp(s.a[1], s.b[1], e), THREE.MathUtils.lerp(s.a[2], s.b[2], e));
+  cineView = { p: cine.p, z: THREE.MathUtils.lerp(s.z[0], s.z[1], e), cx: cine.cast ? THREE.MathUtils.lerp(.36, .5, s.out ? e : 0) : .5, mix: s.out ? 1 - e * e : 1, local: true };
+  // short dips to black on the cuts, and at both ends
+  let f = Math.max(0, 1 - t / .35, (t - (D - .15)) / .5);
+  for (const c of SHOTS.slice(1)) f = Math.max(f, 1 - Math.abs(t - c.t0) / .14);
+  fadeEl.style.opacity = clamp(f);
+  if (cine.cast) {
+    const L = cine.cast.lines, vt = cineVid.readyState > 1 && !cineVid.paused ? cineVid.currentTime : t;   // follow the film's own clock
+    let show = -1; for (let j = 0; j < L.length; j++) if (vt >= L[j][0]) show = j; if (vt > D - .55) show = -1;
+    if (show !== cine.line) { cine.line = show; const cap = $('cineCap'); cap.classList.remove('in'); if (show >= 0) setTimeout(() => { cap.textContent = L[show][1]; cap.classList.add('in'); }, 140); }
+    cineVid.style.opacity = clamp(Math.min(t / 1.2, (D - .15 - t) / .9)) * .92;
+  }
+}
+$('cineBtn').addEventListener('click', startCinematic);
+$('cineSkip').addEventListener('click', endCinematic);
+
 $('dialHs').addEventListener('click', () => setFocus(true));
 $('dPrev').addEventListener('click', () => stepDrink(-1, true));
 $('dNext').addEventListener('click', () => stepDrink(1, true));
 $('dClose').addEventListener('click', () => setFocus(false));
 function toggleOpen() {
-  if (switching) return;
+  if (switching || cine.on) return;
   isOpen = !isOpen; openDir = isOpen ? 1 : -1; if (!isOpen) setFocus(false);
   const b = $('openBtn'); b.setAttribute('aria-pressed', isOpen); $('openLabel').textContent = isOpen ? 'Close the box' : 'Open the box';
   if (!isOpen) play(CONFIG.sfx.close);
@@ -399,7 +464,7 @@ $('openBtn').addEventListener('click', toggleOpen);
 /* --------------------------------------------------------- option switching */
 let switching = false, spin = null;
 async function select(id, first) {
-  const o = CONFIG.options.find(x => x.id === id); if (!o || switching || (current && current.o.id === id)) return;
+  const o = CONFIG.options.find(x => x.id === id); if (!o || switching || cine.on || (current && current.o.id === id)) return;
   switching = true; const btn = document.querySelector(`.opt[data-id="${id}"]`); btn && btn.classList.add('loading');
   let assets; try { assets = await optionAssets(o); } catch (e) { console.error(e); switching = false; btn && btn.classList.remove('loading'); return; }
   btn && btn.classList.remove('loading');
@@ -423,13 +488,13 @@ function buildOptions() {
 let yaw = CONFIG.yaw, vel = 0, dragging = false, lastX = 0, idle = !reduced, touched = false;
 const hideHint = () => { $('hint').classList.add('gone'); };
 let downX = 0, downY = 0;
-canvas.addEventListener('pointerdown', e => { dragging = true; lastX = downX = e.clientX; downY = e.clientY; vel = 0; idle = false; touched = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); hideHint(); });
+canvas.addEventListener('pointerdown', e => { if (cine.on) return; dragging = true; lastX = downX = e.clientX; downY = e.clientY; vel = 0; idle = false; touched = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); hideHint(); });
 canvas.addEventListener('pointermove', e => { if (!dragging) return; const dx = e.clientX - lastX; lastX = e.clientX; const d = dx * .0075; yaw += d; vel = d * 60; });
 const drop = () => { dragging = false; canvas.classList.remove('dragging'); };
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 canvas.addEventListener('pointerup', e => {
   drop();
-  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6 || openT < T_OPEN - .01 || !dial.hit.length) return;   // a tap, not a drag
+  if (cine.on || Math.hypot(e.clientX - downX, e.clientY - downY) > 6 || openT < T_OPEN - .01 || !dial.hit.length) return;   // a tap, not a drag
   const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   if (ray.intersectObjects(dial.hit, false).length) { if (focus) stepDrink(1, true); else setFocus(true); }
@@ -440,7 +505,8 @@ window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') vel = -2.4; else if (e.key === 'ArrowRight') vel = 2.4;
   else if (e.key === ' ' || e.key === 'Enter') { if (document.activeElement === document.body) { e.preventDefault(); toggleOpen(); } }
   else if (/^[1-5]$/.test(e.key)) select(CONFIG.options[+e.key - 1].id);
-  else if (e.key === 'Escape') setFocus(false);
+  else if (e.key === 'Escape') { if (cine.on) endCinematic(); else setFocus(false); }
+  else if (e.key.toLowerCase() === 'c') startCinematic();
   else if (e.key.toLowerCase() === 'd') { if (focus) stepDrink(1, true); else setFocus(true); }
 });
 
@@ -459,14 +525,14 @@ function tick(now) {
     yaw = spin.to === undefined ? spin.from + 6.2832 * ease(p) : THREE.MathUtils.lerp(spin.from, spin.to, ease(p));
     if (!spin.done && p >= .5) { spin.apply(); spin.done = true; }
     if (p >= 1) { if (spin.to === undefined) yaw = spin.from; spin = null; switching = false; vel = 0; }
-  } else if (!dragging) {
+  } else if (!dragging && !cine.on) {
     yaw += vel * dt; vel *= Math.pow(.04, dt);
     if (idle && !touched) yaw = CONFIG.yaw + Math.sin(now / 2600) * .16;
   }
-  tickDial(dt, now);
+  tickCinematic(dt); tickDial(dt, now);
   if (focus && openT < T_OPEN - .01) setFocus(false);
   zoomT = clamp(zoomT + dt / (focus ? 1.1 : .8) * (focus ? 1 : -1));
-  const sig = yaw.toFixed(5) + openT.toFixed(4) + fitScale.toFixed(3) + zoomT.toFixed(4) + dial.pivot.rotation.z.toFixed(4) + dial.k.toFixed(3) + (current ? current.o.id : '') + canvas.width + 'x' + canvas.height;
+  const sig = (cine.on ? cine.t.toFixed(3) : '') + yaw.toFixed(5) + openT.toFixed(4) + fitScale.toFixed(3) + zoomT.toFixed(4) + dial.pivot.rotation.z.toFixed(4) + dial.k.toFixed(3) + (current ? current.o.id : '') + canvas.width + 'x' + canvas.height;
   if (sig !== lastSig || warm > 0) {          // draw only when something changed (saves battery)
     warm = sig !== lastSig ? 20 : warm - 1; lastSig = sig;
     stage.rotation.y = yaw; applyOpen(openT); stage.updateMatrixWorld(true); applyView(); placeHotspot();
@@ -498,6 +564,6 @@ async function boot() {
   }, 1800);
   if (STILL) window.__dbg = { M, scene, machineG };
   window.__viewer = { frame(dt = 0) { last = performance.now() - dt * 1000; tick(performance.now()); },
-    select, toggleOpen, setFocus, stepDrink, get state() { return { open: isOpen, openT, option: current && current.o.id, switching, focus, zoomT, drink: dial.idx }; }, setZoomT(v) { zoomT = v; }, setOpenT(v) { openT = v; openDir = 0; }, setYaw(v) { yaw = v; touched = true; } };
+    select, toggleOpen, setFocus, stepDrink, startCinematic, endCinematic, setCineT(v) { cine.t = v; }, get cine() { return { on: cine.on, t: cine.t, shot: cine.shot }; }, get state() { return { open: isOpen, openT, option: current && current.o.id, switching, focus, zoomT, drink: dial.idx }; }, setZoomT(v) { zoomT = v; }, setOpenT(v) { openT = v; openDir = 0; }, setYaw(v) { yaw = v; touched = true; } };
 }
 boot().catch(e => { console.error(e); const p = document.querySelector('.intro p'); if (p) p.textContent = 'The 3D viewer could not start on this device.'; });

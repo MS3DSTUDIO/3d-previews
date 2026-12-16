@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=6">
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
 </script>
@@ -43,6 +43,10 @@
     <span class="open-label" id="openLabel">Open the box</span>
   </button>
 
+  <button class="cine-btn" id="cineBtn" type="button" title="Cinematic view">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Cinematic</span>
+  </button>
+
   <nav class="options" id="options" aria-label="Colourways"></nav>
 
   <div class="corner">
@@ -64,6 +68,14 @@
     <button id="dClose" type="button" class="d-close" aria-label="Back to the machine">&#215;</button>
   </div>
 
+  <div class="cine" id="cine" aria-hidden="true">
+    <video id="cineVid" playsinline preload="none"></video>
+    <i class="bar-t"></i><i class="bar-b"></i>
+    <p class="cine-cap" id="cineCap"></p>
+    <button class="cine-skip" id="cineSkip" type="button">Skip</button>
+  </div>
+  <div class="cine-fade" id="cineFade"></div>
+
   <div class="intro" id="intro">
     <div class="intro-c">
       <img src="brand/lithic.svg" alt="" class="intro-ic">
@@ -74,6 +86,6 @@
   </div>
 </main>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

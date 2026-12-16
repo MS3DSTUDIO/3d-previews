@@ -16,6 +16,7 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-box/ (`?c=wisdom` open
 | `bg/<id>.webp` | Five backdrops generated in Google Flow (same camera in every room). `-m` = 1600 px. |
 | `sfx/*.mp3` | Sound effects generated in ElevenLabs (lid, foam, reveal, close, one sting per colourway). |
 | `tex/dial-1…5.webp` | The five drink screens from `Final/Drinks` (Espresso, Doppio, Americano, Cappuccino, Latte Macchiato). |
+| `cine/<id>.mp4` | Talking-character films from Google Flow (10 s, 720p, on black, with voice, music and effects). |
 | `vendor/` | three.js r170 (MIT), kept local so the page also works as an itch.io zip. |
 
 ## The dial
@@ -23,6 +24,13 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-box/ (`?c=wisdom` open
 Once the machine is out of the box its dial comes alive: the brass ring turns one step and the screen changes to the next
 drink every few seconds. The gold **Drinks** dot on the dial (or a tap on the dial itself, or the `D` key) zooms in; there the
 arrows, or a tap on the dial, step through the five drinks with a click. `×` or `Esc` zooms back out.
+
+## Cinematic view
+
+The **Cinematic** button (or `C`) plays a 10-second sequence: four camera shots on the real 3D machine (dial, light strip,
+spout and tray, hero pull-back) with letterbox bars. Where a colourway has a character film in `cine/`, it is laid over the
+shots as a double exposure (the film is on pure black and blended with `mix-blend-mode: screen`) and its poem is captioned.
+`cine/power.mp4` is The Emperor, generated in Google Flow from the bronze idol. Add the other four in `CONFIG.cinematic.cast`.
 
 ## Settings (`CONFIG` at the top of `app.js`)
 
