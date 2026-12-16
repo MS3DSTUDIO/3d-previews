@@ -33,9 +33,9 @@
   const src = (i) => pattern.replace('{n}', String(i + start0).padStart(pad, '0'));
   const fps = cfg.fps || 24;
   const VID = cfg.video || null;                 // video mode: one 60 fps MP4 instead of an image sequence
-  const K = VID ? (VID.perFrame || 4) : 1;       // video frames per turntable frame (hotspots stay in turntable frames)
+  const K = VID ? (VID.frames ? VID.frames / N : (VID.perFrame || 4)) : 1;   // may be fractional (e.g. 599 video frames over 150 drag frames)       // video frames per turntable frame (hotspots stay in turntable frames)
   const vfps = VID ? (VID.fps || 60) : fps;
-  const VN = N * K;                              // frames in the video
+  const VN = Math.round(N * K);                              // frames in the video
   const dir = cfg.direction === -1 ? -1 : 1;
   const dragDir = cfg.dragDirection === -1 ? -1 : 1;
   const stills = cfg.stills || [];
@@ -352,7 +352,7 @@
   /* ---------------- video ---------------- */
   function vIndex(p) { return mod(Math.round((dir > 0 ? p : N - p) * K), VN); }
   function vTime(p) { return (vIndex(p) + 0.5) / vfps; }
-  function vKey(p) { return mod(Math.round(dir > 0 ? p : N - p), N) * K; }   // rendered frames are keyframes: seeking there decodes one frame
+  function vKey(p) { return Math.round(mod(Math.round(dir > 0 ? p : N - p), N) * K); }   // rendered frames are keyframes: seeking there decodes one frame
   function posFromVFrame(k) { const p = k / K; return mod(dir > 0 ? p : N - p, N); }
   let seeking = false, seekWant = -1, shownV = -1;
   function seekTo(p) {                 // one seek in flight at a time; the latest target wins

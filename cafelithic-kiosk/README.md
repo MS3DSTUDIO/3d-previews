@@ -4,9 +4,9 @@ Same viewer as `cafelithic-booth/` (shared code in `../_turntable/`).
 
 | File | Source |
 |---|---|
-| `video/kiosk_30.mp4` | Autoplay: `Render/kiosk animation.mp4` (450 frames, one full turn, 15 s) re-encoded 1600×900 at 30 fps, keyframe every 3rd frame |
-| `video/kiosk_30_m.mp4` | 1280×720 copy for phones |
-| `frames/000-149.webp` | Every 3rd frame (150, 1600×900): shown when you drag, use the slider or pause |
+| `video/kiosk2_30.mp4` | Autoplay: `Render/kiosk animation2.mp4` (599 frames, one full turn, 20 s) retimed to 30 fps, 1600×900; the 150 drag frames (frame round(i×599/150)) are keyframes |
+| `video/kiosk2_30_m.mp4` | 1280×720 copy for phones |
+| `frames/000-149.webp` | 150 frames evenly spaced through the turn (1600×900): shown when you drag, use the slider or pause |
 | `frames_m/` | 1024×576 copies for phones |
 | `poster.webp` | First frame, shown while the video downloads |
 | `stills/k*.webp` | The 21 stills from `Render/final render/after psd/`; `t_*.webp` are 240×135 thumbs |
