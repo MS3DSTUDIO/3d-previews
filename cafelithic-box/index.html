@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cafélithic CL-26 · Open the Box</title>
+<meta name="description" content="Cafélithic CL-26 coffee machine - interactive 3D unboxing in five stone colourways. Design and visualisation by MS3DSTUDIO.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cafélithic CL-26 · Open the Box">
+<meta property="og:description" content="Spin the box, open it, and switch between the five stone colourways.">
+<meta property="og:image" content="https://ms3dstudio.github.io/3d-previews/cafelithic-box/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="noindex">
+<link rel="icon" href="brand/logo.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<noscript>This 3D viewer needs JavaScript.</noscript>
+
+<main class="panel" id="panel">
+  <div class="bg" id="bgA"></div>
+  <div class="bg" id="bgB"></div>
+  <div class="vignette"></div>
+  <canvas id="gl" aria-label="Interactive 3D Cafélithic box. Drag to rotate."></canvas>
+
+  <header class="title" id="title">
+    <p class="eyebrow"><span id="tEyebrow">Cafélithic CL-26</span></p>
+    <h1 id="tLine">Born to Rule.</h1>
+    <p class="sub" id="tSub">Power · Black granite · Brass</p>
+  </header>
+
+  <button class="open" id="openBtn" type="button" aria-pressed="false">
+    <span class="open-ring" aria-hidden="true">
+      <svg viewBox="0 0 48 48" class="ico ico-open"><path d="M9 20 24 13l15 7v15L24 42 9 35z"/><path d="M9 20l15 7 15-7M24 27v15"/><path class="lid" d="M9 15 24 8l15 7"/></svg>
+      <svg viewBox="0 0 48 48" class="ico ico-close"><path d="M9 18 24 11l15 7v17L24 42 9 35z"/><path d="M9 18l15 7 15-7M24 25v17"/></svg>
+    </span>
+    <span class="open-label" id="openLabel">Open the box</span>
+  </button>
+
+  <nav class="options" id="options" aria-label="Colourways"></nav>
+
+  <div class="corner">
+    <button class="snd" id="sndBtn" type="button" aria-pressed="true" title="Sound on / off">
+      <svg viewBox="0 0 24 24" class="on"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none"/></svg>
+      <svg viewBox="0 0 24 24" class="off"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9.5l5 5M22 9.5l-5 5" fill="none"/></svg>
+    </button>
+    <a class="logo" id="logoLink" aria-label="Cafélithic website"><img src="brand/logo.webp" alt="Cafélithic"></a>
+  </div>
+
+  <p class="hint" id="hint">Drag to rotate</p>
+
+  <div class="intro" id="intro">
+    <div class="intro-c">
+      <img src="brand/lithic.svg" alt="" class="intro-ic">
+      <img src="brand/wordmark.svg" alt="Cafélithic" class="intro-wm">
+      <p>CL-26 · Interactive unboxing</p>
+      <div class="bar"><i id="bar"></i></div>
+    </div>
+  </div>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
