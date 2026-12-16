@@ -16,35 +16,41 @@ const CONFIG = {
       card: '#333637', foam: '#151515', foil: '#f3c56b', metal: '#e7c495', metalRough: .14, led: '#ffab3d',
       stone: { map: 'stone-granite', scale: 5.5, rough: .34, metal: 0, normal: 'stone-granite-n', nScale: .35 },
       band:  { map: 'stone-granite', scale: 5.5, rough: .34, metal: 0, normal: 'stone-granite-n', nScale: .35 },
-      bg: { gy: .80, top: .27 }, key: '#fff0df', keyI: 2.2, env: .9, expo: 1.0, envRot: 1.9 },
+      bg: { gy: .80, top: .27 }, key: '#fff0df', keyI: 2.2, env: 1.06, expo: 1.0, envRot: 1.9 },
     { id: 'balance', name: 'Balance', line: 'Master the Balance.',  sub: 'Gray stone · Silver',
       card: '#9f9f9e', foam: '#9f9f9e', foil: '#dfe1e4', metal: '#c2c4c7', metalRough: .26, led: '#dcebff',
       stone: { map: 'stone-gray', scale: 2.2, rough: .24, metal: 0, mirror: true },
       band:  { map: 'stone-gray', scale: 2.2, rough: .24, metal: 0, mirror: true },
-      bg: { gy: .765, top: .24 }, key: '#f6f8ff', keyI: 2.3, env: 1.1, expo: 1.0, envRot: 1.9 },
+      bg: { gy: .765, top: .24 }, key: '#f6f8ff', keyI: 2.3, env: 1.30, expo: 1.0, envRot: 1.9 },
     { id: 'wisdom',  name: 'Wisdom',  line: 'Wisdom Never Ages.',   sub: 'White stone · Gold',
       card: '#b6b1a8', foam: '#b6b1a8', foil: '#f0c35f', metal: '#e7c495', metalRough: .14, led: '#ffd27a',
       stone: { map: 'stone-white', scale: 3, rough: .22, metal: 0 },
       band:  { map: 'stone-white', scale: 3, rough: .22, metal: 0 },
-      bg: { gy: .80, top: .27 }, key: '#fff6e8', keyI: 2.5, env: 1.2, expo: 1.02, envRot: 1.9 },
+      bg: { gy: .80, top: .27 }, key: '#fff6e8', keyI: 2.5, env: 1.42, expo: 1.02, envRot: 1.9 },
     { id: 'calm',    name: 'Calm',    line: 'Rule in Silence.',     sub: 'Green stone · Brass',
       card: '#4e684c', foam: '#4e684c', foil: '#e2b56a', metal: '#e7c495', metalRough: .14, led: '#9ce8a0',
       stone: { map: 'stone-green', scale: 3, rough: .22, metal: 0, mirror: true },
       band:  { map: 'stone-green-band', scale: 3.2, rough: .22, metal: 0, mirror: true },
-      bg: { gy: .82, top: .29 }, key: '#f8faf2', keyI: 2.3, env: 1.1, expo: 1.0, envRot: 1.9 },
+      bg: { gy: .82, top: .29 }, key: '#f8faf2', keyI: 2.3, env: 1.30, expo: 1.0, envRot: 1.9 },
     { id: 'courage', name: 'Courage', line: 'Fearless by Nature.',  sub: 'Red stone · Gold',
       card: '#5e1918', foam: '#5e1918', foil: '#f0c35f', metal: '#e7c495', metalRough: .14, led: '#ff7a2e',
-      stone: { map: 'stone-red', scale: 3, rough: .22, metal: 0 },
+      stone: { map: 'stone-red', scale: 3, rough: .22, metal: 0, gain: 2.3 },
       band:  { map: 'stone-red-band', scale: 3, rough: .32, metal: 0 },
-      bg: { gy: .81, top: .28 }, key: '#ffeedd', keyI: 2.2, env: .9, expo: 1.0, envRot: 1.9 },
+      bg: { gy: .81, top: .28 }, key: '#ffeedd', keyI: 2.8, env: 1.47, expo: 1.05, envRot: 1.9 },
   ],
-  sfx: { open: 'sfx/open.mp3', foam: 'sfx/foam.mp3', reveal: 'sfx/reveal.mp3', close: 'sfx/close.mp3', sw: id => `sfx/switch-${id}.mp3` },
+  drinks: [                         // dial screens, in order (tex/dial-1…5.webp)
+    { name: 'Espresso', sub: 'Single shot' }, { name: 'Doppio', sub: 'Double shot' }, { name: 'Americano', sub: 'Long black' },
+    { name: 'Cappuccino', sub: 'Foam crown' }, { name: 'Latte Macchiato', sub: 'Three layers' },
+  ],
+  drinkEvery: 3.4,                  // seconds between drinks while the machine is on
+  dialZoom: 2.7, dialYaw: -0.3,     // close-up on the dial
+  sfx: { open: 'sfx/open.mp3', foam: 'sfx/foam.mp3', reveal: 'sfx/reveal.mp3', close: 'sfx/close.mp3', dial: 'sfx/dial.mp3', sw: id => `sfx/switch-${id}.mp3` },
   volume: .8,
 };
 
 /* ------------------------------------------------------------------- setup */
 const $ = id => document.getElementById(id);
-const panel = $('panel'), canvas = $('gl');
+const panel = $('panel'), canvas = $('gl'), bgs = [$('bgA'), $('bgB')];
 const small = Math.min(window.innerWidth, window.innerHeight) < 720 || (navigator.deviceMemory && navigator.deviceMemory <= 4);
 const SFX = small ? '-m' : '';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -111,7 +117,7 @@ const bgUrl = id => `bg/${id}${SFX}.webp`;
 /* --------------------------------------------------------------- materials */
 const M = {};
 const foilU = { value: new THREE.Color('#f3c56b') };
-const foamBase = new THREE.Color('#151515');   // foam is coloured to match each machine
+const foamBase = new THREE.Color('#151515'), ledColor = new THREE.Color('#ffab3d'), ledOff = new THREE.Color(0x141414);   // foam is coloured to match each machine
 function printMaterial() {
   const m = new THREE.MeshPhysicalMaterial({ roughness: 1, metalness: 1, envMapIntensity: 1.1, specularIntensity: .22 });
   m.onBeforeCompile = sh => {
@@ -143,13 +149,14 @@ function buildMaterials() {
   M.printBase = printMaterial(); M.printLid = printMaterial();
   const card = o => new THREE.MeshPhysicalMaterial({ roughness: .8, specularIntensity: .22, ...o });
   M.cardBase = card({}); M.cardLid = card({ side: THREE.DoubleSide });
-  M.band = std({}); M.stone = std({});
+  const stone = () => new THREE.MeshPhysicalMaterial({ specularIntensity: .16, envMapIntensity: .8 });   // polished stone without mirror-white glare at grazing angles
+  M.band = stone(); M.stone = stone();
   M.metal = std({ metalness: 1 });
   M.title = std({ metalness: 1, roughness: .24, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 1.3 });
   M.label = std({ roughness: .55, polygonOffset: true, polygonOffsetFactor: -2 });
   M.window = glass(.13);
   const fn = grainNormal(256, 2600, 46); fn.repeat.set(5, 5);
-  M.foam = std({ color: 0xe6e5e2, roughness: .7, normalMap: fn, normalScale: new THREE.Vector2(.9, .9) });
+  M.foam = new THREE.MeshPhysicalMaterial({ color: 0xe6e5e2, roughness: .7, specularIntensity: .3, normalMap: fn, normalScale: new THREE.Vector2(.9, .9) });
   M.tank = glass(.2);
   M.chrome02 = std({ color: 0xe9e9e9, metalness: 1, roughness: .06 });
   M.chrome10 = std({ color: 0xe6e6e6, metalness: 1, roughness: .13 });
@@ -159,7 +166,7 @@ function buildMaterials() {
   M.gloss = std({ color: 0x0d0d0d, roughness: .12 });
   M.rubber = std({ color: 0x101010, roughness: .6 });
   M.paint = std({ color: 0x15171a, roughness: .45 });
-  M.led = std({ color: 0x111111, emissive: 0xffab3d, emissiveIntensity: 0, roughness: .4 });
+  M.led = new THREE.MeshBasicMaterial({ color: 0x141414, toneMapped: false });   // light strip: shows the exact LED colour
   M.screen = std({ color: 0x050505, roughness: .2, emissive: 0xffffff, emissiveIntensity: 0 });
   M.glow = std({ color: 0x030303, roughness: .25 });
 }
@@ -224,12 +231,12 @@ function applyOption(o, a) {
   M.cardBase.color.set(o.card); M.cardLid.color.set(o.card); foamBase.set(o.foam);
   M.title.color.set(o.foil); M.title.alphaMap = a.title; M.title.needsUpdate = true;
   const stoneSet = (m, s, map, n) => {
-    m.map = map; map.repeat.set(s.scale, s.scale); m.roughness = s.rough; m.metalness = s.metal;
+    m.map = map; map.repeat.set(s.scale, s.scale); m.roughness = s.rough; m.metalness = s.metal; m.color.setScalar(s.gain || 1);
     m.normalMap = n || null; if (n) { n.repeat.set(s.scale, s.scale); m.normalScale.set(s.nScale, s.nScale); } m.needsUpdate = true;
   };
   stoneSet(M.stone, o.stone, a.stone, a.sn); stoneSet(M.band, o.band, a.band, o.band.normal ? a.sn : null);
   M.metal.color.set(o.metal); M.metal.roughness = o.metalRough;
-  M.led.emissive.set(o.led);
+  ledColor.set(o.led);
   key.color.set(o.key); key.intensity = o.keyI;
   scene.environmentIntensity = o.env; scene.environmentRotation.y = o.envRot;
   renderer.toneMappingExposure = o.expo;
@@ -239,7 +246,7 @@ function applyOption(o, a) {
 }
 
 /* backgrounds: two stacked layers cross-fade */
-let bgFront = 0; const bgs = [$('bgA'), $('bgB')];
+let bgFront = 0;
 function setBackground(id) {
   bgFront ^= 1; bgs[bgFront].style.backgroundImage = `url(${bgUrl(id)})`;
   bgs[bgFront].classList.add('on'); bgs[bgFront ^ 1].classList.remove('on');
@@ -250,19 +257,40 @@ function setTitle(o, instant) {
 }
 
 /* --------------------------------------------------- camera ↔ backdrop match */
+const view = { cw: 1, ch: 1, fullW: 1, fullH: 1, x0: 0, y0: 0, css: '' };
+const projCam = new THREE.PerspectiveCamera(CONFIG.fov, 16 / 9, .05, 20);     // same camera without the crop, for projecting points
 function fitCamera() {
   const cw = panel.clientWidth, ch = panel.clientHeight, ia = 16 / 9;
   renderer.setSize(cw, ch, false);
   const fullH = Math.max(ch, cw / ia), fullW = fullH * ia;
-  camera.aspect = ia; camera.setViewOffset(fullW, fullH, (fullW - cw) * .5, (fullH - ch) * .86, cw, ch);
+  Object.assign(view, { cw, ch, fullW, fullH, x0: (fullW - cw) * .5, y0: (fullH - ch) * .86 });
   const b = (current ? current.o : CONFIG.options[0]).bg, tanH = Math.tan(THREE.MathUtils.degToRad(CONFIG.fov / 2)), p = THREE.MathUtils.degToRad(CONFIG.pitch);
   const dO = p + Math.atan((2 * b.gy - 1) * tanH), dT = p - Math.atan((1 - 2 * b.top) * tanH);
   const L = .51 / (Math.tan(dO) - Math.tan(dT)), H = L * Math.tan(dO);
-  camera.position.set(0, H, L); camera.rotation.set(-p, 0, 0); camera.updateProjectionMatrix();
+  camera.aspect = ia; camera.position.set(0, H, L); camera.rotation.set(-p, 0, 0);
+  projCam.position.copy(camera.position); projCam.rotation.copy(camera.rotation); projCam.updateProjectionMatrix(); projCam.updateMatrixWorld();
   // keep the whole box inside narrow (phone) and very wide panels
   const groundY = b.gy * fullH - (fullH - ch) * .86, boxPx = (b.gy - b.top) * fullH;
   fitScale = clamp(Math.min(cw / (fullW * .46), (groundY - Math.max(84, ch * .12)) / boxPx), .45, 1);
+  applyView();
 }
+/* crop of the virtual 16:9 frame shown in the panel; the photo and the 3D zoom together so they stay registered */
+const _v = new THREE.Vector3();
+function applyView() {
+  const { cw, ch, fullW, fullH, x0, y0 } = view, k = ease(zoomT), z = 1 + (zoomMax() - 1) * k;
+  let x = (x0 + cw / 2) * z - cw / 2, y = (y0 + ch / 2) * z - ch / 2;
+  if (k > 0 && dial.pivot.parent) {
+    dial.pivot.getWorldPosition(_v).project(projCam);
+    const px = (_v.x * .5 + .5) * fullW, py = (1 - (_v.y * .5 + .5)) * fullH;
+    x = THREE.MathUtils.lerp(x, px * z - cw * .5, k); y = THREE.MathUtils.lerp(y, py * z - ch * .47, k);
+  }
+  const FW = fullW * z, FH = fullH * z; x = clamp(x, 0, FW - cw); y = clamp(y, 0, FH - ch);
+  camera.setViewOffset(FW, FH, x, y, cw, ch); camera.updateProjectionMatrix();
+  const css = `${FW.toFixed(1)}px ${FH.toFixed(1)}px|${(-x).toFixed(1)}px ${(-y).toFixed(1)}px`;
+  if (css !== view.css) { view.css = css; const [size, pos] = css.split('|'); for (const el of bgs) { el.style.backgroundSize = size; el.style.backgroundPosition = pos; } }
+}
+const zoomMax = () => small ? Math.min(CONFIG.dialZoom, 2.2) : CONFIG.dialZoom;
+let zoomT = 0, focus = false;
 let fitScale = 1;
 new ResizeObserver(() => { fitCamera(); warm = 30; }).observe(panel);
 
@@ -302,14 +330,66 @@ function applyOpen(t) {
   stage.scale.setScalar(fitScale * (1 + .2 * hero));
   contact.scale.set(THREE.MathUtils.lerp(.60, .30, hero), THREE.MathUtils.lerp(.70, .56, hero), 1);
   const on = seg(t, 3.5, 4.2);
-  M.led.emissiveIntensity = 1.7 * on;
-  M.screen.emissiveIntensity = 1.25 * on;
+  M.led.color.copy(ledOff).lerp(ledColor, on);
+  M.screen.emissiveIntensity = 1.3 * on * dial.k;
   for (const [g, a] of [[lidG, lidA], [foamR, foamA], [foamL, foamA], [baseG, 1 - e4]]) g.traverse(o => { if (o.isMesh && o.userData.cast !== false) o.castShadow = a > .5; });
 }
 const cue = [[.02, 'open'], [1.9, 'foam'], [3.45, 'reveal']];
+
+/* ---------------------------------------------------------------- the dial */
+const dial = { pivot: new THREE.Group(), idx: 0, turns: 0, anim: null, k: 1, tex: [], hit: [], lastStep: 0 };
+function setupDial() {
+  const ring = machineG.getObjectByName('M_Retopo_Curve'), body = machineG.getObjectByName('M_Cylinder_4');
+  if (!ring || !body) return;
+  scene.updateMatrixWorld(true);
+  dial.pivot.position.copy(new THREE.Box3().setFromObject(ring).getCenter(new THREE.Vector3()));
+  machineG.add(dial.pivot); dial.pivot.updateMatrixWorld(true);
+  const turning = [ring]; body.traverse(o => { if (o.isMesh) { dial.hit.push(o); if (o.material === M.metal) turning.push(o); } });
+  ring.traverse(o => { if (o.isMesh) dial.hit.push(o); });
+  for (const o of turning) dial.pivot.attach(o);          // the brass ring and bezel turn around the dial axis
+}
+function showDrink() {
+  const d = CONFIG.drinks[dial.idx];
+  $('dName').textContent = d.name; $('dSub').textContent = `${String(dial.idx + 1).padStart(2, '0')} · ${d.sub}`;
+}
+function stepDrink(dir = 1, user = false) {
+  if (dial.anim || openT < T_OPEN - .01 || !dial.tex.length) return;
+  dial.anim = { t: 0, dir, to: (dial.idx + dir + CONFIG.drinks.length) % CONFIG.drinks.length, swapped: false };
+  dial.lastStep = performance.now(); if (user || focus) play(CONFIG.sfx.dial, .9);
+}
+function tickDial(dt, now) {
+  if (openT >= T_OPEN && !dial.anim && now - dial.lastStep > CONFIG.drinkEvery * 1000) stepDrink(1);
+  if (openT < T_OPEN) dial.lastStep = now;
+  const a = dial.anim; if (!a) return;
+  a.t = Math.min(1, a.t + dt / .62);
+  const c1 = 1.70158, c3 = c1 + 1, back = 1 + c3 * Math.pow(a.t - 1, 3) + c1 * Math.pow(a.t - 1, 2);   // ease-out with a small overshoot
+  dial.pivot.rotation.z = -(dial.turns + a.dir * back) * (Math.PI * 2 / CONFIG.drinks.length);
+  dial.k = Math.abs(Math.cos(Math.PI * Math.min(1, a.t * 1.25)));                                      // screen dips to black, then lights the next drink
+  if (!a.swapped && a.t >= .4) { a.swapped = true; dial.idx = a.to; M.screen.emissiveMap = dial.tex[dial.idx]; showDrink(); }
+  if (a.t >= 1) { dial.turns += a.dir; dial.k = 1; dial.anim = null; }
+}
+function setFocus(on) {
+  if (on === focus || (on && openT < T_OPEN - .01)) return;
+  focus = on; panel.classList.toggle('focus', on); hideHint();
+  if (on) { idle = false; touched = true; vel = 0; spin = { t: 0, from: yaw, to: CONFIG.dialYaw + Math.round((yaw - CONFIG.dialYaw) / 6.2832) * 6.2832, done: true, apply() {} }; dial.lastStep = performance.now(); }
+}
+const _n = new THREE.Vector3(), _q = new THREE.Quaternion();
+function placeHotspot() {
+  const hs = $('dialHs'); let show = false;
+  if (dial.pivot.parent && openT >= T_OPEN - .05 && !focus && zoomT < .05) {
+    dial.pivot.getWorldPosition(_v); _n.set(0, 0, 1).applyQuaternion(dial.pivot.parent.getWorldQuaternion(_q));
+    show = _n.dot(camera.position.clone().sub(_v).normalize()) > .35;
+    if (show) { _v.project(camera); hs.style.transform = `translate(${((_v.x * .5 + .5) * view.cw).toFixed(1)}px, ${((1 - (_v.y * .5 + .5)) * view.ch).toFixed(1)}px)`; }
+  }
+  hs.classList.toggle('on', show);
+}
+$('dialHs').addEventListener('click', () => setFocus(true));
+$('dPrev').addEventListener('click', () => stepDrink(-1, true));
+$('dNext').addEventListener('click', () => stepDrink(1, true));
+$('dClose').addEventListener('click', () => setFocus(false));
 function toggleOpen() {
   if (switching) return;
-  isOpen = !isOpen; openDir = isOpen ? 1 : -1;
+  isOpen = !isOpen; openDir = isOpen ? 1 : -1; if (!isOpen) setFocus(false);
   const b = $('openBtn'); b.setAttribute('aria-pressed', isOpen); $('openLabel').textContent = isOpen ? 'Close the box' : 'Open the box';
   if (!isOpen) play(CONFIG.sfx.close);
   hideHint();
@@ -326,7 +406,8 @@ async function select(id, first) {
   document.querySelectorAll('.opt').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
   if (first) { applyOption(o, assets); setBackground(id); setTitle(o, true); switching = false; return; }
   play(CONFIG.sfx.sw(id)); setBackground(id); setTitle(o);
-  spin = { t: 0, from: yaw, done: false, apply: () => applyOption(o, assets) };
+  if (focus) { applyOption(o, assets); switching = false; }
+  else spin = { t: 0, from: yaw, done: false, apply: () => applyOption(o, assets) };
   hideHint();
 }
 function buildOptions() {
@@ -341,15 +422,26 @@ function buildOptions() {
 /* -------------------------------------------------------------- interaction */
 let yaw = CONFIG.yaw, vel = 0, dragging = false, lastX = 0, idle = !reduced, touched = false;
 const hideHint = () => { $('hint').classList.add('gone'); };
-canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; vel = 0; idle = false; touched = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); hideHint(); });
+let downX = 0, downY = 0;
+canvas.addEventListener('pointerdown', e => { dragging = true; lastX = downX = e.clientX; downY = e.clientY; vel = 0; idle = false; touched = true; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); hideHint(); });
 canvas.addEventListener('pointermove', e => { if (!dragging) return; const dx = e.clientX - lastX; lastX = e.clientX; const d = dx * .0075; yaw += d; vel = d * 60; });
 const drop = () => { dragging = false; canvas.classList.remove('dragging'); };
-canvas.addEventListener('pointerup', drop); canvas.addEventListener('pointercancel', drop);
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+canvas.addEventListener('pointerup', e => {
+  drop();
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6 || openT < T_OPEN - .01 || !dial.hit.length) return;   // a tap, not a drag
+  const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (ray.intersectObjects(dial.hit, false).length) { if (focus) stepDrink(1, true); else setFocus(true); }
+});
+canvas.addEventListener('pointercancel', drop);
 canvas.addEventListener('dblclick', () => { spin = { t: 0, from: yaw, to: CONFIG.yaw + Math.round((yaw - CONFIG.yaw) / 6.2832) * 6.2832, done: true, apply() {} }; });
 window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') vel = -2.4; else if (e.key === 'ArrowRight') vel = 2.4;
   else if (e.key === ' ' || e.key === 'Enter') { if (document.activeElement === document.body) { e.preventDefault(); toggleOpen(); } }
   else if (/^[1-5]$/.test(e.key)) select(CONFIG.options[+e.key - 1].id);
+  else if (e.key === 'Escape') setFocus(false);
+  else if (e.key.toLowerCase() === 'd') { if (focus) stepDrink(1, true); else setFocus(true); }
 });
 
 /* --------------------------------------------------------------------- loop */
@@ -371,10 +463,14 @@ function tick(now) {
     yaw += vel * dt; vel *= Math.pow(.04, dt);
     if (idle && !touched) yaw = CONFIG.yaw + Math.sin(now / 2600) * .16;
   }
-  const sig = yaw.toFixed(5) + openT.toFixed(4) + fitScale.toFixed(3) + (current ? current.o.id : '') + canvas.width + 'x' + canvas.height;
+  tickDial(dt, now);
+  if (focus && openT < T_OPEN - .01) setFocus(false);
+  zoomT = clamp(zoomT + dt / (focus ? 1.1 : .8) * (focus ? 1 : -1));
+  const sig = yaw.toFixed(5) + openT.toFixed(4) + fitScale.toFixed(3) + zoomT.toFixed(4) + dial.pivot.rotation.z.toFixed(4) + dial.k.toFixed(3) + (current ? current.o.id : '') + canvas.width + 'x' + canvas.height;
   if (sig !== lastSig || warm > 0) {          // draw only when something changed (saves battery)
     warm = sig !== lastSig ? 20 : warm - 1; lastSig = sig;
-    stage.rotation.y = yaw; applyOpen(openT); renderer.render(scene, camera);
+    stage.rotation.y = yaw; applyOpen(openT); stage.updateMatrixWorld(true); applyView(); placeHotspot();
+    renderer.render(scene, camera);
   }
   if (!STILL) requestAnimationFrame(tick);
 }
@@ -386,8 +482,10 @@ async function boot() {
   const envP = new RGBELoader(manager).loadAsync('env/studio.hdr').then(hdr => {
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(hdr).texture; hdr.dispose(); pm.dispose();
   });
-  const miscP = Promise.all([tex('label').then(t => { M.label.map = t; }), tex('dial').then(t => { M.screen.emissiveMap = t; })]);
+  const miscP = Promise.all([tex('label').then(t => { M.label.map = t; }),
+    Promise.all(CONFIG.drinks.map((_d, i) => tex(`dial-${i + 1}`))).then(ts => { dial.tex = ts; M.screen.emissiveMap = ts[0]; })]);
   await Promise.all([loadModel(), envP, miscP]);
+  setupDial(); showDrink();
   await select(new URLSearchParams(location.search).get('c') || CONFIG.start, true);
   if (!current) await select(CONFIG.start, true);
   fitCamera(); applyOpen(0); renderer.compile(scene, camera);
@@ -396,9 +494,10 @@ async function boot() {
   // warm the cache for the other colourways and sounds after the first paint
   setTimeout(() => {
     for (const o of CONFIG.options) if (o.id !== current.o.id) { preloadImage(bgUrl(o.id)); preloadImage(`tex/${o.id}-print${SFX}.webp`); preloadImage(`tex/${o.id}-orm${SFX}.webp`); }
-    for (const k of ['open', 'foam', 'reveal', 'close']) fetch(CONFIG.sfx[k]).catch(() => {});
+    for (const k of ['open', 'foam', 'reveal', 'close', 'dial']) fetch(CONFIG.sfx[k]).catch(() => {});
   }, 1800);
+  if (STILL) window.__dbg = { M, scene, machineG };
   window.__viewer = { frame(dt = 0) { last = performance.now() - dt * 1000; tick(performance.now()); },
-    select, toggleOpen, get state() { return { open: isOpen, openT, option: current && current.o.id, switching }; }, setOpenT(v) { openT = v; openDir = 0; }, setYaw(v) { yaw = v; touched = true; } };
+    select, toggleOpen, setFocus, stepDrink, get state() { return { open: isOpen, openT, option: current && current.o.id, switching, focus, zoomT, drink: dial.idx }; }, setZoomT(v) { zoomT = v; }, setOpenT(v) { openT = v; openDir = 0; }, setYaw(v) { yaw = v; touched = true; } };
 }
 boot().catch(e => { console.error(e); const p = document.querySelector('.intro p'); if (p) p.textContent = 'The 3D viewer could not start on this device.'; });

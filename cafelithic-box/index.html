@@ -55,6 +55,15 @@
 
   <p class="hint" id="hint">Drag to rotate</p>
 
+  <button class="hs" id="dialHs" type="button" aria-label="See the five drinks on the dial"><i></i><span>Drinks</span></button>
+
+  <div class="drinks" id="drinks" aria-live="polite">
+    <button id="dPrev" type="button" aria-label="Previous drink">&#8249;</button>
+    <div class="d-text"><b id="dName">Espresso</b><span id="dSub">01 · Single shot</span></div>
+    <button id="dNext" type="button" aria-label="Next drink">&#8250;</button>
+    <button id="dClose" type="button" class="d-close" aria-label="Back to the machine">&#215;</button>
+  </div>
+
   <div class="intro" id="intro">
     <div class="intro-c">
       <img src="brand/lithic.svg" alt="" class="intro-ic">

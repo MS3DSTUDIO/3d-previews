@@ -15,13 +15,21 @@ Live: https://ms3dstudio.github.io/3d-previews/cafelithic-box/ (`?c=wisdom` open
 | `env/studio.hdr` | The world HDRI from the Blender scene, 1024 px, desaturated so reflections stay neutral. |
 | `bg/<id>.webp` | Five backdrops generated in Google Flow (same camera in every room). `-m` = 1600 px. |
 | `sfx/*.mp3` | Sound effects generated in ElevenLabs (lid, foam, reveal, close, one sting per colourway). |
+| `tex/dial-1…5.webp` | The five drink screens from `Final/Drinks` (Espresso, Doppio, Americano, Cappuccino, Latte Macchiato). |
 | `vendor/` | three.js r170 (MIT), kept local so the page also works as an itch.io zip. |
+
+## The dial
+
+Once the machine is out of the box its dial comes alive: the brass ring turns one step and the screen changes to the next
+drink every few seconds. The gold **Drinks** dot on the dial (or a tap on the dial itself, or the `D` key) zooms in; there the
+arrows, or a tap on the dial, step through the five drinks with a click. `×` or `Esc` zooms back out.
 
 ## Settings (`CONFIG` at the top of `app.js`)
 
 - `website` — the logo link. Empty until the website is live; put the URL there.
 - `options[]` — per colourway: title line, foam / card / foil / metal / LED colours, stone texture and scale,
   backdrop anchor (`bg.gy` = where the box stands in the photo, `bg.top` = how tall it appears), light colour.
+- `drinks[]`, `drinkEvery`, `dialZoom`, `dialYaw` — drink names, seconds per drink, and the dial close-up.
 - `sfx`, `volume` — sound files and master volume.
 
 ## Behance
