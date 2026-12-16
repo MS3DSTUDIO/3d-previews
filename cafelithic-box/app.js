@@ -251,7 +251,7 @@ function applyOption(o, a) {
   scene.environmentIntensity = o.env; scene.environmentRotation.y = o.envRot;
   renderer.toneMappingExposure = o.expo;
   document.documentElement.style.setProperty('--accent', o.led);
-  current = { o, assets: a }; fitCamera(); warm = 60;
+  current = { o, assets: a }; fitCamera(); warm = 60; setTimeout(loadFilm, 1500);
   if (old) for (const t of [old.print, old.orm, old.title]) if (t && ![a.print, a.orm, a.title].includes(t)) t.dispose();
 }
 
@@ -446,13 +446,19 @@ const SHOTS = [   // t0, t1, point from → to (machine space), zoom from → to
 ];
 const cine = { on: false, t: 0, phase: '', cast: null, line: -1, p: new THREE.Vector3(), shot: -1, film: .74 };
 const cineVid = $('cineVid');
+function loadFilm() {                 // fetch this colourway's film ahead of time, so the cinematic starts at once
+  const c = current && CONFIG.cinematic.cast[current.o.id];
+  if (!c || cine.on || cineVid.dataset.film === c.video) return;
+  cineVid.dataset.film = c.video; cineVid.preload = 'auto'; cineVid.src = c.video; cineVid.style.filter = c.tone || ''; cineVid.load();
+}
 function startCinematic() {
   if (cine.on || switching || !current) return;
   setFocus(false); hideHint(); idle = false; touched = true; vel = 0; spin = null;
   Object.assign(cine, { on: true, t: -0.45, phase: 'in', cast: CONFIG.cinematic.cast[current.o.id] || null, line: -1, shot: -1 });
   panel.classList.add('cinema'); panel.classList.toggle('has-cast', !!cine.cast);
   for (const k in players) players[k].pause();
-  if (cine.cast) { cineVid.src = cine.cast.video; cineVid.muted = !soundOn; cineVid.volume = CONFIG.volume; cineVid.style.filter = cine.cast.tone || ''; cineVid.currentTime = 0; cineVid.load(); }
+  cine.wait = 0;
+  if (cine.cast) { cine.on = false; loadFilm(); cine.on = true; cineVid.pause(); cineVid.muted = !soundOn; cineVid.volume = CONFIG.volume; try { cineVid.currentTime = 0; } catch (e) { /* not loaded yet */ } }
   $('cineCap').textContent = '';
 }
 function endCinematic() {
@@ -468,7 +474,13 @@ function tickCinematic(dt) {
   cine.t = filmOn ? Math.max(cine.t, cineVid.currentTime) : cine.t + dt;      // the film's clock leads, so shots and speech stay together on slow devices
   const t = cine.t;
   if (t < 0) { fadeEl.style.opacity = clamp(1 + t / .45 + .25); return; }                    // dip to black, then the machine is out of its box
+  if (cine.phase === 'in' && cine.cast && cineVid.readyState < 3 && cine.wait < 12) {         // slow connection: hold on black until the film can play
+    cine.wait += dt; cine.t = -.001; fadeEl.style.opacity = 1;
+    if (cine.wait > .8 && cine.line !== -2) { cine.line = -2; const cap = $('cineCap'); cap.textContent = 'Loading the film…'; cap.classList.add('in'); }
+    return;
+  }
   if (cine.phase === 'in') {
+    if (cine.line === -2) { cine.line = -1; $('cineCap').classList.remove('in'); }
     cine.phase = 'run'; openT = T_OPEN; openDir = 0; isOpen = true; $('openBtn').setAttribute('aria-pressed', true); $('openLabel').textContent = 'Close the box';
     panel.classList.add('playing');
     if (cine.cast) cineVid.play().catch(() => {}); else play(CONFIG.sfx.sw(current.o.id));
