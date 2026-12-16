@@ -342,10 +342,49 @@ function applyOpen(t) {
   contact.scale.set(THREE.MathUtils.lerp(.60, .30, hero), THREE.MathUtils.lerp(.70, .56, hero), 1);
   const on = seg(t, 3.5, 4.2);
   M.led.color.copy(ledOff).lerp(ledColor, on);
+  glow.color.copy(ledColor).convertLinearToSRGB().multiplyScalar(on);        // added in display space glow.light.color.copy(ledColor); glow.light.intensity = .5 * on;
+  glow.scale.value = stage.scale.x; for (const g of glow.meshes) g.visible = on > .01;
   M.screen.emissiveIntensity = 1.3 * on * dial.k;
   for (const [g, a] of [[lidG, lidA], [foamR, foamA], [foamL, foamA], [baseG, 1 - e4]]) g.traverse(o => { if (o.isMesh && o.userData.cast !== false) o.castShadow = a > .5; });
 }
 const cue = [[.02, 'open'], [1.9, 'foam'], [3.45, 'reveal']];
+
+/* ------------------------------------------------------------ LED glow */
+const glow = { color: new THREE.Color(0, 0, 0), scale: { value: 1 }, meshes: [], light: new THREE.PointLight(0xffffff, 0, .6, 2) };
+function setupGlow() {
+  const led = machineG.getObjectByName('M_LED'); if (!led) return;
+  scene.updateMatrixWorld(true);
+  const c = new THREE.Box3().setFromObject(led).getCenter(new THREE.Vector3());
+  glow.light.position.set(c.x, c.y + .02, c.z + .11); machineG.add(glow.light);
+  // soft halo: ~100 camera-facing gaussian quads spaced evenly round the strip, drawn additively (smooth, no banding)
+  const bins = new Map(), v = new THREE.Vector3();
+  led.traverse(o => {
+    if (!o.isMesh) return; const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      machineG.worldToLocal(v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+      const k = Math.round(Math.atan2(v.z - c.z, v.x - c.x) / (Math.PI * 2) * 104), e = bins.get(k) || bins.set(k, [0, 0, 0, 0]).get(k);
+      e[0] += v.x; e[1] += v.y; e[2] += v.z; e[3]++;
+    }
+  });
+  const centers = [], corners = [], index = []; let n = 0;
+  for (const e of bins.values()) {
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { centers.push(e[0] / e[3], e[1] / e[3], e[2] / e[3]); corners.push(x, y); }
+    index.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(centers, 3)); geo.setAttribute('corner', new THREE.Float32BufferAttribute(corners, 2)); geo.setIndex(index);
+  for (const [size, alpha] of [[.05, .036], [.017, .08]]) {          // wide soft bloom + a tighter hot core
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: glow.color }, uSize: { value: size }, uAlpha: { value: alpha }, uScale: glow.scale },
+      vertexShader: 'attribute vec2 corner; uniform float uSize; uniform float uScale; varying vec2 vC; void main(){ vC = corner; vec4 mv = modelViewMatrix * vec4( position, 1.0 ); mv.xy += corner * uSize * uScale; mv.z += .03 * uScale; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uAlpha; varying vec2 vC; void main(){ float d = dot( vC, vC ); float a = exp( -d * 4.5 ) * ( 1.0 - smoothstep( .7, 1.0, d ) ) * uAlpha; gl_FragColor = vec4( uColor * a, 0.0 ); }',
+      // add light only and leave the canvas alpha alone, so the glow also falls on the photo behind
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      transparent: true, depthWrite: false, toneMapped: false,
+    });
+    const g = new THREE.Mesh(geo, m); g.renderOrder = 6; g.frustumCulled = false; machineG.add(g); glow.meshes.push(g);
+  }
+}
 
 /* ---------------------------------------------------------------- the dial */
 const dial = { pivot: new THREE.Group(), idx: 0, turns: 0, anim: null, k: 1, tex: [], hit: [], lastStep: 0 };
@@ -395,14 +434,14 @@ function placeHotspot() {
   hs.classList.toggle('on', show);
 }
 /* ------------------------------------------------------------ cinematic view */
-const PT = { dial: [.002, .35, .115], ledL: [-.07, .392, .09], ledR: [.075, .392, .09], spout: [.002, .25, .07], tray: [0, .085, .1], body: [0, .235, 0] };
+const PT = { dial: [.002, .35, .115], ledL: [-.07, .392, .09], ledR: [.075, .392, .09], trayHi: [.002, .17, .085], tray: [0, .1, .1], body: [0, .235, 0] };
 const SHOTS = [   // t0, t1, point from → to (machine space), zoom from → to, yaw from → to
   { t0: 0,   t1: 2.6, a: PT.dial,  b: PT.dial, z: [3.7, 3.05], yaw: [-.1, -.36] },
   { t0: 2.6, t1: 5.0, a: PT.ledL,  b: PT.ledR, z: [3.2, 3.2],  yaw: [-.78, -.56] },
-  { t0: 5.0, t1: 7.4, a: PT.spout, b: PT.tray, z: [2.9, 2.45], yaw: [.36, .1] },
+  { t0: 5.0, t1: 7.4, a: PT.trayHi, b: PT.tray, z: [2.5, 2.15], yaw: [.62, .34], cx: .44, film: .38 },   // the drip tray, with the film held back
   { t0: 7.4, t1: 10,  a: PT.body,  b: PT.body, z: [2.0, 1.0],  yaw: [-.16, CONFIG.yaw], out: true },
 ];
-const cine = { on: false, t: 0, phase: '', cast: null, line: -1, p: new THREE.Vector3(), shot: -1 };
+const cine = { on: false, t: 0, phase: '', cast: null, line: -1, p: new THREE.Vector3(), shot: -1, film: .74 };
 const cineVid = $('cineVid');
 function startCinematic() {
   if (cine.on || switching || !current) return;
@@ -436,7 +475,7 @@ function tickCinematic(dt) {
   if (i !== cine.shot) { cine.shot = i; if (i === 0 || i === 2) stepDrink(1); }
   yaw = THREE.MathUtils.lerp(s.yaw[0], s.yaw[1], e);
   cine.p.set(THREE.MathUtils.lerp(s.a[0], s.b[0], e), THREE.MathUtils.lerp(s.a[1], s.b[1], e), THREE.MathUtils.lerp(s.a[2], s.b[2], e));
-  cineView = { p: cine.p, z: THREE.MathUtils.lerp(s.z[0], s.z[1], e), cx: cine.cast ? THREE.MathUtils.lerp(.36, .5, s.out ? e : 0) : .5, mix: s.out ? 1 - e * e : 1, local: true };
+  cineView = { p: cine.p, z: THREE.MathUtils.lerp(s.z[0], s.z[1], e), cx: cine.cast ? THREE.MathUtils.lerp(s.cx || .36, .5, s.out ? e : 0) : .5, mix: s.out ? 1 - e * e : 1, local: true };
   // short dips to black on the cuts, and at both ends
   let f = Math.max(0, 1 - t / .35, (t - (D - .15)) / .5);
   for (const c of SHOTS.slice(1)) f = Math.max(f, 1 - Math.abs(t - c.t0) / .14);
@@ -445,7 +484,8 @@ function tickCinematic(dt) {
     const L = cine.cast.lines, vt = cineVid.readyState > 1 && !cineVid.paused ? cineVid.currentTime : t;   // follow the film's own clock
     let show = -1; for (let j = 0; j < L.length; j++) if (vt >= L[j][0]) show = j; if (vt > D - .55) show = -1;
     if (show !== cine.line) { cine.line = show; const cap = $('cineCap'); cap.classList.remove('in'); if (show >= 0) setTimeout(() => { cap.textContent = L[show][1]; cap.classList.add('in'); }, 140); }
-    cineVid.style.opacity = clamp(Math.min(t / 1.2, (D - .15 - t) / .9)) * .92;
+    cine.film += ((s.film || .74) - cine.film) * Math.min(1, dt * 5);                       // ease between each shot's film strength
+    cineVid.style.opacity = clamp(Math.min(t / 1.2, (D - .15 - t) / .9)) * cine.film;
   }
 }
 $('cineBtn').addEventListener('click', startCinematic);
@@ -554,7 +594,7 @@ async function boot() {
   const miscP = Promise.all([tex('label').then(t => { M.label.map = t; }),
     Promise.all(CONFIG.drinks.map((_d, i) => tex(`dial-${i + 1}`))).then(ts => { dial.tex = ts; M.screen.emissiveMap = ts[0]; })]);
   await Promise.all([loadModel(), envP, miscP]);
-  setupDial(); showDrink();
+  setupDial(); setupGlow(); showDrink();
   await select(new URLSearchParams(location.search).get('c') || CONFIG.start, true);
   if (!current) await select(CONFIG.start, true);
   fitCamera(); applyOpen(0); renderer.compile(scene, camera);
@@ -565,7 +605,7 @@ async function boot() {
     for (const o of CONFIG.options) if (o.id !== current.o.id) { preloadImage(bgUrl(o.id)); preloadImage(`tex/${o.id}-print${SFX}.webp`); preloadImage(`tex/${o.id}-orm${SFX}.webp`); }
     for (const k of ['open', 'foam', 'reveal', 'close', 'dial']) fetch(CONFIG.sfx[k]).catch(() => {});
   }, 1800);
-  if (STILL) window.__dbg = { M, scene, machineG };
+  if (STILL) window.__dbg = { M, scene, machineG, camera, view, get cineView() { return cineView; } };
   window.__viewer = { frame(dt = 0) { last = performance.now() - dt * 1000; tick(performance.now()); },
     select, toggleOpen, setFocus, stepDrink, startCinematic, endCinematic, setCineT(v) { cine.t = v; }, get cine() { return { on: cine.on, t: cine.t, shot: cine.shot }; }, get state() { return { open: isOpen, openT, option: current && current.o.id, switching, focus, zoomT, drink: dial.idx }; }, setZoomT(v) { zoomT = v; }, setOpenT(v) { openT = v; openDir = 0; }, setYaw(v) { yaw = v; touched = true; } };
 }

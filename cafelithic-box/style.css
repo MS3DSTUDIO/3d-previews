@@ -134,6 +134,10 @@ a.logo:not([href]){cursor:default}
 .cine-fade{position:absolute;inset:0;background:#050403;opacity:0;pointer-events:none;z-index:5}
 .panel.cinema .title,.panel.cinema .open,.panel.cinema .options,.panel.cinema .corner,.panel.cinema .hint,.panel.cinema .hs,.panel.cinema .drinks,.panel.cinema .cine-btn{opacity:0!important;pointer-events:none}
 .open,.options,.corner{transition:opacity .4s var(--ease),transform .25s var(--ease),border-color .25s,background-color .25s}
+/* cinematic grade: slightly crushed, warm highlights over cool shadows; the film is toned to sit inside the shot */
+.cine::before{content:"";position:absolute;inset:0;backdrop-filter:contrast(1.1) saturate(.92) brightness(.93);-webkit-backdrop-filter:contrast(1.1) saturate(.92) brightness(.93)}
+.cine::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,170,90,.14),rgba(20,40,60,.2));mix-blend-mode:soft-light}
+.cine video{filter:sepia(.45) saturate(1.25) contrast(1.12) brightness(.86)}
 .panel.cinema .vignette{background:radial-gradient(120% 90% at 50% 55%,transparent 40%,rgba(0,0,0,.6))}
 
 /* intro */
