@@ -13,27 +13,27 @@ const CONFIG = {
   fov: 27, pitch: 10,               // virtual camera that matches the backdrops
   options: [
     { id: 'power',   name: 'Power',   line: 'Born to Rule.',        sub: 'Black stone · Brass',
-      card: '#333637', foam: '#151515', foil: '#f3c56b', metal: '#e7c495', metalRough: .14, led: '#ffab3d',
+      card: '#333637', foam: '#151515', foil: '#f3c56b', metal: '#e7c495', metalRough: .14, led: '#ffab3d', glow: .8,
       stone: { map: 'stone-granite', scale: 5.5, rough: .34, metal: 0, normal: 'stone-granite-n', nScale: .35 },
       band:  { map: 'stone-granite', scale: 5.5, rough: .34, metal: 0, normal: 'stone-granite-n', nScale: .35 },
       bg: { gy: .80, top: .27 }, key: '#fff0df', keyI: 2.2, env: 1.06, expo: 1.0, envRot: 1.9 },
     { id: 'balance', name: 'Balance', line: 'Master the Balance.',  sub: 'Gray stone · Silver',
-      card: '#9f9f9e', foam: '#9f9f9e', foil: '#dfe1e4', metal: '#c2c4c7', metalRough: .26, led: '#dcebff',
+      card: '#9f9f9e', foam: '#9f9f9e', foil: '#dfe1e4', metal: '#c2c4c7', metalRough: .26, led: '#62d4ff', glow: .7,
       stone: { map: 'stone-gray', scale: 2.2, rough: .24, metal: 0, mirror: true },
       band:  { map: 'stone-gray', scale: 2.2, rough: .24, metal: 0, mirror: true },
       bg: { gy: .765, top: .24 }, key: '#f6f8ff', keyI: 2.3, env: 1.30, expo: 1.0, envRot: 1.9 },
     { id: 'wisdom',  name: 'Wisdom',  line: 'Wisdom Never Ages.',   sub: 'White stone · Gold',
-      card: '#b6b1a8', foam: '#b6b1a8', foil: '#f0c35f', metal: '#e7c495', metalRough: .14, led: '#ffd27a',
+      card: '#b6b1a8', foam: '#b6b1a8', foil: '#f0c35f', metal: '#e7c495', metalRough: .14, led: '#ffd27a', glow: .42,
       stone: { map: 'stone-white', scale: 3, rough: .22, metal: 0 },
       band:  { map: 'stone-white', scale: 3, rough: .22, metal: 0 },
       bg: { gy: .80, top: .27 }, key: '#fff6e8', keyI: 2.5, env: 1.42, expo: 1.02, envRot: 1.9 },
     { id: 'calm',    name: 'Calm',    line: 'Rule in Silence.',     sub: 'Green stone · Brass',
-      card: '#4e684c', foam: '#4e684c', foil: '#e2b56a', metal: '#e7c495', metalRough: .14, led: '#9ce8a0',
+      card: '#4e684c', foam: '#4e684c', foil: '#e2b56a', metal: '#e7c495', metalRough: .14, led: '#9ce8a0', glow: .62,
       stone: { map: 'stone-green', scale: 3, rough: .22, metal: 0, mirror: true },
       band:  { map: 'stone-green-band', scale: 3.2, rough: .22, metal: 0, mirror: true },
       bg: { gy: .82, top: .29 }, key: '#f8faf2', keyI: 2.3, env: 1.30, expo: 1.0, envRot: 1.9 },
     { id: 'courage', name: 'Courage', line: 'Fearless by Nature.',  sub: 'Red stone · Gold',
-      card: '#5e1918', foam: '#5e1918', foil: '#f0c35f', metal: '#e7c495', metalRough: .14, led: '#ff7a2e',
+      card: '#5e1918', foam: '#5e1918', foil: '#f0c35f', metal: '#e7c495', metalRough: .14, led: '#ff7a2e', glow: .85,
       stone: { map: 'stone-red', scale: 3, rough: .22, metal: 0, gain: 2.3 },
       band:  { map: 'stone-red-band', scale: 3, rough: .32, metal: 0 },
       bg: { gy: .81, top: .28 }, key: '#ffeedd', keyI: 2.8, env: 1.47, expo: 1.05, envRot: 1.9 },
@@ -47,6 +47,8 @@ const CONFIG = {
     // per colourway: the talking character (video on black, shown as a double exposure) and the lines of its poem
     cast: {
       power: { video: 'cine/power.mp4', lines: [[.4, 'I was stone before the kingdoms woke.'], [3.6, 'Fire gave me a crown.'], [5.9, 'Pour, and the morning kneels.'], [7.9, 'I was born to rule.']] },   // [second the line starts, text]
+      balance: { video: 'cine/balance.mp4', lines: [[.8, 'I stand between the hurry and the hush.'], [3.5, 'Stone below, steam above.'], [5.8, 'One breath. One measured pour.'], [8.2, 'Master the balance.']], gain: .5, tone: 'grayscale(.85) sepia(.12) hue-rotate(165deg) contrast(1.3) brightness(.62)' },   // gain = film strength (pale statues need less), tone = CSS grade of the film
+      wisdom: { video: 'cine/wisdom.mp4', lines: [[.5, 'I have watched a thousand mornings.'], [3.0, 'Each cup, a question answered.'], [5.5, 'Marble keeps what time forgets.'], [7.7, 'Wisdom never ages.']], gain: .5, tone: 'sepia(.5) saturate(1.15) contrast(1.3) brightness(.6)' },
     },
   },
   drinkEvery: 3.4,                  // seconds between drinks while the machine is on
@@ -244,6 +246,7 @@ function applyOption(o, a) {
   stoneSet(M.stone, o.stone, a.stone, a.sn); stoneSet(M.band, o.band, a.band, o.band.normal ? a.sn : null);
   M.metal.color.set(o.metal); M.metal.roughness = o.metalRough;
   ledColor.set(o.led);
+  { const h = {}; ledColor.getHSL(h, THREE.SRGBColorSpace); glow.tint.setHSL(h.h, Math.max(h.s, .9), Math.min(h.l, .54), THREE.SRGBColorSpace); glow.gain = o.glow ?? .7; }   // the halo keeps its colour instead of washing to white
   key.color.set(o.key); key.intensity = o.keyI;
   scene.environmentIntensity = o.env; scene.environmentRotation.y = o.envRot;
   renderer.toneMappingExposure = o.expo;
@@ -293,14 +296,14 @@ function applyView() {
   } else if (k > 0 && dial.pivot.parent) {
     dial.pivot.getWorldPosition(_v).project(projCam);
     const px = (_v.x * .5 + .5) * fullW, py = (1 - (_v.y * .5 + .5)) * fullH;
-    x = THREE.MathUtils.lerp(x, px * z - cw * .5, k); y = THREE.MathUtils.lerp(y, py * z - ch * .47, k);
+    x = THREE.MathUtils.lerp(x, px * z - cw * .5, k); y = THREE.MathUtils.lerp(y, py * z - ch * (ch < 560 ? .36 : cw < 720 ? .4 : .45), k);
   }
   const FW = fullW * z, FH = fullH * z; x = clamp(x, 0, FW - cw); y = clamp(y, 0, FH - ch);
   camera.setViewOffset(FW, FH, x, y, cw, ch); camera.updateProjectionMatrix();
   const css = `${FW.toFixed(1)}px ${FH.toFixed(1)}px|${(-x).toFixed(1)}px ${(-y).toFixed(1)}px`;
   if (css !== view.css) { view.css = css; const [size, pos] = css.split('|'); for (const el of bgs) { el.style.backgroundSize = size; el.style.backgroundPosition = pos; } }
 }
-const zoomMax = () => small ? Math.min(CONFIG.dialZoom, 2.2) : CONFIG.dialZoom;
+const zoomMax = () => view.ch < 560 ? Math.min(CONFIG.dialZoom, 2.0) : small ? Math.min(CONFIG.dialZoom, 2.2) : CONFIG.dialZoom;
 let zoomT = 0, focus = false, cineView = null;
 let fitScale = 1;
 new ResizeObserver(() => { fitCamera(); warm = 30; }).observe(panel);
@@ -342,7 +345,7 @@ function applyOpen(t) {
   contact.scale.set(THREE.MathUtils.lerp(.60, .30, hero), THREE.MathUtils.lerp(.70, .56, hero), 1);
   const on = seg(t, 3.5, 4.2);
   M.led.color.copy(ledOff).lerp(ledColor, on);
-  glow.color.copy(ledColor).convertLinearToSRGB().multiplyScalar(on);        // added in display space glow.light.color.copy(ledColor); glow.light.intensity = .5 * on;
+  glow.color.copy(glow.tint).convertLinearToSRGB().multiplyScalar(on * glow.gain);        // added in display space glow.light.color.copy(glow.tint); glow.light.intensity = .5 * on * glow.gain;
   glow.scale.value = stage.scale.x; for (const g of glow.meshes) g.visible = on > .01;
   M.screen.emissiveIntensity = 1.3 * on * dial.k;
   for (const [g, a] of [[lidG, lidA], [foamR, foamA], [foamL, foamA], [baseG, 1 - e4]]) g.traverse(o => { if (o.isMesh && o.userData.cast !== false) o.castShadow = a > .5; });
@@ -350,7 +353,7 @@ function applyOpen(t) {
 const cue = [[.02, 'open'], [1.9, 'foam'], [3.45, 'reveal']];
 
 /* ------------------------------------------------------------ LED glow */
-const glow = { color: new THREE.Color(0, 0, 0), scale: { value: 1 }, meshes: [], light: new THREE.PointLight(0xffffff, 0, .6, 2) };
+const glow = { color: new THREE.Color(0, 0, 0), tint: new THREE.Color('#ffab3d'), gain: .8, scale: { value: 1 }, meshes: [], light: new THREE.PointLight(0xffffff, 0, .6, 2) };
 function setupGlow() {
   const led = machineG.getObjectByName('M_LED'); if (!led) return;
   scene.updateMatrixWorld(true);
@@ -449,7 +452,7 @@ function startCinematic() {
   Object.assign(cine, { on: true, t: -0.45, phase: 'in', cast: CONFIG.cinematic.cast[current.o.id] || null, line: -1, shot: -1 });
   panel.classList.add('cinema'); panel.classList.toggle('has-cast', !!cine.cast);
   for (const k in players) players[k].pause();
-  if (cine.cast) { cineVid.src = cine.cast.video; cineVid.muted = !soundOn; cineVid.volume = CONFIG.volume; cineVid.currentTime = 0; cineVid.load(); }
+  if (cine.cast) { cineVid.src = cine.cast.video; cineVid.muted = !soundOn; cineVid.volume = CONFIG.volume; cineVid.style.filter = cine.cast.tone || ''; cineVid.currentTime = 0; cineVid.load(); }
   $('cineCap').textContent = '';
 }
 function endCinematic() {
@@ -485,7 +488,7 @@ function tickCinematic(dt) {
     let show = -1; for (let j = 0; j < L.length; j++) if (vt >= L[j][0]) show = j; if (vt > D - .55) show = -1;
     if (show !== cine.line) { cine.line = show; const cap = $('cineCap'); cap.classList.remove('in'); if (show >= 0) setTimeout(() => { cap.textContent = L[show][1]; cap.classList.add('in'); }, 140); }
     cine.film += ((s.film || .74) - cine.film) * Math.min(1, dt * 5);                       // ease between each shot's film strength
-    cineVid.style.opacity = clamp(Math.min(t / 1.2, (D - .15 - t) / .9)) * cine.film;
+    cineVid.style.opacity = clamp(Math.min(t / 1.2, (D - .15 - t) / .9)) * cine.film * (cine.cast.gain ?? 1);
   }
 }
 $('cineBtn').addEventListener('click', startCinematic);

@@ -167,3 +167,16 @@ a.logo:not([href]){cursor:default}
 @media (prefers-reduced-motion:reduce){
   .open-ring::before,.open-ring::after,.ico-open .lid,.hint::before,.intro-ic{animation:none}
 }
+
+/* phones held sideways and small embedded previews: the drinks bar takes the place of the colour dots during the dial close-up */
+@media (max-height:560px){
+  .panel.focus .options,.panel.focus .corner{opacity:0;pointer-events:none}
+  .drinks{bottom:clamp(8px,2.4vh,16px);padding:5px 8px}
+  .drinks button{width:30px;height:30px;font-size:21px}
+  .d-text{gap:4px}
+  .cine-btn{top:calc(clamp(16px,3.2vh,40px) + 62px)}
+}
+@media (max-width:720px){
+  .panel.focus .corner{opacity:0;pointer-events:none}
+  .drinks{bottom:calc(clamp(16px,3.4vh,40px) + 70px)}
+}
