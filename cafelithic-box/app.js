@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 /* ------------------------------------------------------------------ CONFIG */
 const CONFIG = {
-  website: '',                      // logo link. Leave '' until the website is live.
+  website: 'https://cafelithic.com', // logo link
   start: 'power',
   yaw: -0.52,                       // starting turn of the box (radians)
   fov: 27, pitch: 10,               // virtual camera that matches the backdrops
